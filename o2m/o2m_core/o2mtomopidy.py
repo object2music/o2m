@@ -1640,16 +1640,23 @@ class O2mToMopidy:
                             'box_id':          active_box.uid,
                         }
                         self._note_membership(self._track_info[tl_track.tlid])
+                        # The row is the CANONICAL uri's: Mopidy hands back what it was
+                        # given, a signed CDN url for a `web:` item or a file:// for a
+                        # download. Asked under that, the row was created on an address
+                        # that is dead by evening — or refused outright, a signed
+                        # Dailymotion url being longer than the column (1406, seen
+                        # 2026-12-02 on six items of one fill).
+                        stat_uri = self.get_spotify_uri(track_uri) or track_uri
                         try:
-                            if self.dbHandler.stat_exists(track_uri):
-                                stat = self.dbHandler.get_stat_by_uri(track_uri)
+                            if self.dbHandler.stat_exists(stat_uri):
+                                stat = self.dbHandler.get_stat_by_uri(stat_uri)
                             else:
-                                stat = self.dbHandler.create_stat(track_uri)
+                                stat = self.dbHandler.create_stat(stat_uri)
 
                             # Queue feature-less, unlocked tracks for preemptive enrichment.
                             if (stat is not None and getattr(stat, 'mood_edited_at', None) is None
                                     and (stat.mood is None or stat.mood == '_' or stat.energy is None)):
-                                _enrich_items.append((tl_track.track, track_uri))
+                                _enrich_items.append((tl_track.track, stat_uri))
 
                             # Spoken content: fill what makes an episode readable in the
                             # panel — title, publication date and the channel it belongs
@@ -1658,11 +1665,11 @@ class O2mToMopidy:
                             # reaching the tracklist outside the catalogue warmup (a news
                             # flash from 'infos:library', a resumed item) had no metadata
                             # at all as a result.
-                            if self._is_spoken_uri(track_uri):
+                            if self._is_spoken_uri(stat_uri):
                                 try:
-                                    self._fill_spoken_meta(stat, tl_track.track, track_uri)
+                                    self._fill_spoken_meta(stat, tl_track.track, stat_uri)
                                 except Exception as e:
-                                    print(f"spoken meta ({track_uri}): {e}")
+                                    print(f"spoken meta ({stat_uri}): {e}")
 
                             if (not getattr(stat, 'option_type', None)) and track_option_type:
                                 # Spoken content never takes a music lifecycle — the
@@ -1670,10 +1677,10 @@ class O2mToMopidy:
                                 # applied here too: a video drawn from a 'new' box was
                                 # filed 'new' until it was played, and sat in the
                                 # music news bucket meanwhile.
-                                if self._is_spoken_uri(track_uri) and track_option_type in (
+                                if self._is_spoken_uri(stat_uri) and track_option_type in (
                                         'new', 'new_mopidy', 'library', 'favorites', 'incoming', 'normal'):
                                     track_option_type = self._spoken_type_for_uri(
-                                        track_uri, getattr(tl_track.track, 'length', None))
+                                        stat_uri, getattr(tl_track.track, 'length', None))
                                 stat.option_type = track_option_type
 
                             if library_display:
@@ -1681,7 +1688,7 @@ class O2mToMopidy:
 
                             stat.save()
                         except Exception as e:
-                            print(f"Error saving stats for {track_uri}: {e}")
+                            print(f"Error saving stats for {stat_uri}: {e}")
 
                     # Preemptive mood enrichment for the just-added feature-less tracks
                     # (one background worker, sequential in play order, rate-limit aware).

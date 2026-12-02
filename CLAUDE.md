@@ -2514,6 +2514,23 @@ Kept apart from `mopidy-watchdog.sh`, already on that machine, which watches a
 different fault: that one restarts a Mopidy whose core stopped answering, this
 one a Mopidy that answers perfectly and simply has no Spotify.
 
+### A Mopidy whose core stops answering ends itself
+On 2026-12-02 o2m_1's Mopidy wedged on a plain `next` (a cached `.m4a` to a
+music track): every RPC timed out, nothing was logged, SIGTERM was ignored and
+it had to be killed — which left no trace of where it stood. The healthcheck
+asks the HTTP root, which a wedged core does not stop, so nothing restarted it.
+Not reproduced since (five `next` from the same file, 0.1–0.3 s each).
+
+`mopidy_o2m/watchdog.py` (+ `mopidy/mopidy-o2m/tests/test_watchdog.py`) asks
+the core for the playback position every 30 s — through the core AND the audio
+actor. After `watchdog_timeout` seconds without an answer (`[o2m]`, default
+180, 0 disables) it writes every thread's stack to stderr (`faulthandler`) and
+`os._exit`s: `restart: always` brings Mopidy back and
+`check_active_boxes_health` refills the active boxes. The limit is generous
+because the core is legitimately busy during a slow `tracklist.add`. **Next
+time, the stacks in `docker compose logs mopidy` are the diagnosis.** In the
+image: a change needs `docker compose build mopidy`.
+
 **The Iris integration is gone.** `o2m.js` / `o2m.css` used to be copied into
 `mopidy_iris/static/` at image build time, alongside a 7.5 MB `app.js`; Iris was never
 ported to Mopidy 4, the UI is now O2M's own, and all of it — with the Mopidy 3 image that

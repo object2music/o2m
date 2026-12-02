@@ -44,6 +44,8 @@ import urllib.request
 import pykka
 from mopidy import core
 
+from .watchdog import CoreWatchdog
+
 logger = logging.getLogger(__name__)
 
 # Bounded so a wedged API can never grow the queue without limit. Playback
@@ -63,8 +65,15 @@ class O2mFrontend(pykka.ThreadingActor, core.CoreListener):
         # Logged once, on the first send that the o2m side actually acted on,
         # so the transport in use is visible without turning on debug logging.
         self._announced = False
+        self._watchdog = CoreWatchdog(
+            probe=lambda timeout: self.core.playback.get_time_position().get(timeout=timeout),
+            limit=config["o2m"].get("watchdog_timeout", 180) or 0,
+        )
 
     def on_start(self):
+        # Before the forwarding switch: a wedged core is worth catching whether
+        # or not the events go to o2m in-process.
+        self._watchdog.start()
         if not self._enabled:
             logger.info("O2M: event forwarding disabled (forward_events = false)")
             return
@@ -75,6 +84,7 @@ class O2mFrontend(pykka.ThreadingActor, core.CoreListener):
         logger.info("O2M: forwarding playback events to %sevent", self._api_url)
 
     def on_stop(self):
+        self._watchdog.stop()
         # Sentinel rather than a flag: it also wakes the worker out of its
         # blocking get() immediately.
         if self._worker:

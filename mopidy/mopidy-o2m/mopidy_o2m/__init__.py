@@ -51,6 +51,9 @@ class Extension(ext.Extension):
         # keeps taking events over its websocket. Kept configurable so an
         # instance can be rolled back without rebuilding the image.
         schema["forward_events"] = config.Boolean()
+        # Seconds without an answer from the core before Mopidy dumps its
+        # threads and exits (the container restarts). 0 disables. See watchdog.py.
+        schema["watchdog_timeout"] = config.Integer(minimum=0)
         return schema
 
     def setup(self, registry):
