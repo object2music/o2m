@@ -391,14 +391,14 @@ class SpotifyHandler:
         to the local-cache keyword search (content-search feature). Complements,
         never blocks on, the DB-first results."""
         if not query or self.sp is None or self._is_rate_limited():
-            return {'tracks': [], 'artists': [], 'albums': []}
+            return {'tracks': [], 'artists': [], 'albums': [], 'playlists': []}
         try:
-            r = self.sp.search(q=query, type='track,artist,album', limit=limit)
+            r = self.sp.search(q=query, type='track,artist,album,playlist', limit=limit)
         except Exception as e:
             try: self._on_rate_limit(e)
             except Exception: pass
             print(f"search_music({query!r}) error: {e}")
-            return {'tracks': [], 'artists': [], 'albums': []}
+            return {'tracks': [], 'artists': [], 'albums': [], 'playlists': []}
         # Artists as objects, not names: the UI links each one to itself (see
         # DatabaseHandler._track_artists — the DB half answers in the same shape).
         tracks = [{'uri': t['uri'], 'name': t['name'], 'length': t.get('duration_ms'),
@@ -412,7 +412,14 @@ class SpotifyHandler:
                    'artist': ', '.join(a['name'] for a in al.get('artists') or []),
                    'image': ((al.get('images') or [{}])[0].get('url'))}
                   for al in ((r.get('albums') or {}).get('items') or [])]
-        return {'tracks': tracks, 'artists': artists, 'albums': albums}
+        # Playlist items may be null in the answer (removed or unavailable ones).
+        playlists = [{'uri': pl['uri'], 'name': pl.get('name') or pl['uri'],
+                      'artist': ((pl.get('owner') or {}).get('display_name') or ''),
+                      'image': ((pl.get('images') or [{}])[0] or {}).get('url')}
+                     for pl in ((r.get('playlists') or {}).get('items') or [])
+                     if pl and pl.get('uri')]
+        return {'tracks': tracks, 'artists': artists, 'albums': albums,
+                'playlists': playlists}
 
     def backfill_album(self, album_id):
         """Fetch a full album from Spotify and persist it (album row + all tracks +

@@ -982,9 +982,9 @@ if __name__ == "__main__":
             print(f"api_search(web {q}): {e}")
         try:
             results['spotify'] = (o2mHandler.spotifyHandler.search_music(q) if first_page
-                                  else {'tracks': [], 'artists': [], 'albums': []})
+                                  else {'tracks': [], 'artists': [], 'albums': [], 'playlists': []})
         except Exception as e:
-            results['spotify'] = {'tracks': [], 'artists': [], 'albums': []}
+            results['spotify'] = {'tracks': [], 'artists': [], 'albums': [], 'playlists': []}
         results['has_more'] = any(
             len(results.get(k) or []) >= limit
             for k in ('tracks', 'artists', 'albums', 'playlists', 'podcasts', 'info', 'boxes'))

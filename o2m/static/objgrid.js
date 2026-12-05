@@ -727,5 +727,6 @@ const OBJGRID = (() => {
   }
 
   return { init, setMode, refreshActive, activeCounts, pickRandom, setShowAll,
+           isBoxActive: uid => state.activeBoxes.has(uid),
            get showAll() { return state.showAll; } };
 })();

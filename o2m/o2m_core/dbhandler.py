@@ -2297,10 +2297,15 @@ class DatabaseHandler():
                 'uri': al.uri or f'spotify:album:{al.id}', 'name': al.name,
                 'artist': al.artist_name, 'image': al.image_url,
             })
+        # Library playlists first, then the ones o2m only caches because a box
+        # names them (Discover Weekly, someone else's): those start
+        # in_library=False and were left out, so a playlist a box plays could
+        # not be found by its name.
+        _in_lib = (Playlist.in_library.is_null()) | (Playlist.in_library == True)  # noqa: E712
         for pl in (Playlist.select()
-                   .where(Playlist.name.contains(query)
-                          & ((Playlist.in_library.is_null()) | (Playlist.in_library == True)))  # noqa: E712
-                   .order_by(Playlist.name, Playlist.id).limit(limit).offset(offset)):
+                   .where(Playlist.name.contains(query))
+                   .order_by(_in_lib.desc(), Playlist.name, Playlist.id)
+                   .limit(limit).offset(offset)):
             results['playlists'].append({
                 'uri': pl.uri or f'spotify:playlist:{pl.id}', 'name': pl.name or pl.id,
                 'image': pl.image_url,

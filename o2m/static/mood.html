@@ -3536,7 +3536,10 @@ function objMenuItems(uri, kind) {
   if (kind === 'album')  items.push({ label: 'See details', icon: ICON_DETAILS, action: () => openAlbum(uri, {}) });
   // The library/favorite toggle is appended asynchronously by the menu opener
   // (menuItemsWithLibrary) so its label reflects the live saved/followed state.
-  if (kind === 'box')    items.push({ label: 'See details', icon: ICON_DETAILS, action: () => openBox(uri.replace(/^box:/, '')) });
+  if (kind === 'box') {
+    items.push(boxToggleItem(uri.replace(/^box:/, '')));
+    items.push({ label: 'See details', icon: ICON_DETAILS, action: () => openBox(uri.replace(/^box:/, '')) });
+  }
   if (kind === 'podcast')items.push({ label: 'See episodes', icon: ICON_DETAILS, action: () => openPodcast(uri) });
   if (kind === 'playlist')items.push({ label: 'See details', icon: ICON_DETAILS, action: () => openPlaylist(uri) });
   if (kind === 'track' && offDownloadItem(uri)) items.push(offDownloadItem(uri));
@@ -3880,6 +3883,10 @@ async function openObjActions(btn) {
                    action: () => playNow([_randPool[
                      Math.floor(Math.random() * _randPool.length)]]) });
   }
+  // A box is started as a whole, not queued: its detail offers to switch it,
+  // whether or not it is pinned in the Boxes column.
+  if (objCurrentUri && objCurrentUri.startsWith('box:'))
+    items.push(boxToggleItem(objCurrentUri.slice(4), document.getElementById('obj-title')?.textContent));
   if (objCurrentUri) {
     // The object the modal shows, under the name its header shows.
     items.push(addToBoxItem(objCurrentUri, document.getElementById('obj-title')?.textContent));
@@ -6544,11 +6551,11 @@ const WC_BROWSE_BY_KIND = {
    may hold anything — shows the lot, so an existing box of any kind can still be
    given a podcast. */
 const WC_SEARCH_BY_KIND = {
-  music:   ['tracks', 'artists', 'albums', 'radios'],
+  music:   ['tracks', 'artists', 'albums', 'playlists', 'radios'],
   podcast: ['channels', 'podcasts', 'radios'],
   info:    ['channels', 'info', 'podcasts', 'radios'],
   radio:   ['radios'],
-  hybrid:  ['tracks', 'artists', 'albums', 'channels', 'podcasts', 'info', 'radios', 'boxes'],
+  hybrid:  ['tracks', 'artists', 'albums', 'playlists', 'channels', 'podcasts', 'info', 'radios', 'boxes'],
 };
 const WC_PATTERNS_BY_KIND = {
   music:   ['auto:library', 'spotify:library', 'o2m:favorites', 'newrecent:library', 'now:library', 'herenow:library'],
@@ -7235,6 +7242,7 @@ async function _wcRunSearch(q) {
     tracks:   () => _wcSection('Tracks', objRenderTracks(_searchTracksNorm(merge(d.tracks, sp.tracks)), 'track', true)),
     artists:  () => _wcSection('Artists', _searchObjRows(merge(d.artists, sp.artists), 'artist')),
     albums:   () => _wcSection('Albums', _searchObjRows(merge(d.albums, sp.albums), 'album')),
+    playlists:() => _wcSection('Playlists', _searchObjRows(merge(d.playlists, sp.playlists), 'playlist')),
     channels: () => _wcSection('Podcast channels', _searchObjRows(_wcDirRows(channels), 'podcast')),
     podcasts: () => _wcSection('Episodes', objRenderTracks(_searchTracksNorm(d.podcasts || []), 'track', true)),
     info:     () => _wcSection('Info', objRenderTracks(_searchTracksNorm(d.info || []), 'track', true)),
@@ -7850,6 +7858,7 @@ function _searchRender() {
   const tracks  = merge(d.tracks, sp.tracks);
   const artists = merge(d.artists, sp.artists);
   const albums  = merge(d.albums, sp.albums);
+  const playlists = merge(d.playlists, sp.playlists);
   const sec = (label, html) => html ? `<div class="search-section-label">${label}</div>${html}` : '';
 
   const boxToRow = b => ({ uri: 'box:' + b.uid, name: b.description || b.uid, image: b.image || '' });
@@ -7858,7 +7867,7 @@ function _searchRender() {
   if (tracks.length)          html += sec(`Tracks (${tracks.length})`,   objRenderTracks(_searchTracksNorm(tracks), 'track', true));
   if (artists.length)         html += sec(`Artists (${artists.length})`, _searchObjRows(artists, 'artist'));
   if (albums.length)          html += sec(`Albums (${albums.length})`,   _searchObjRows(albums, 'album'));
-  if ((d.playlists||[]).length) html += sec(`Playlists (${d.playlists.length})`, _searchObjRows(d.playlists, 'playlist'));
+  if (playlists.length)      html += sec(`Playlists (${playlists.length})`, _searchObjRows(playlists, 'playlist'));
   // Podcasts: channels (browsable feeds, from #Label lines) first, then episodes.
   const chans = d.podcast_channels || [];
   const podCount = chans.length + (d.podcasts || []).length;
@@ -8001,8 +8010,8 @@ async function refreshBoxStates() {
   if (typeof OBJGRID !== 'undefined') await OBJGRID.refreshActive();
 }
 
-async function toggleBox(uid, btn) {
-  btn.disabled = true;
+async function toggleBox(uid, btn, name) {
+  if (btn) btn.disabled = true;
   boxFillStart();
   try {
     /* `/api/box` fills the tracklist before it answers, so its reply describes a
@@ -8014,7 +8023,7 @@ async function toggleBox(uid, btn) {
                                  + '&mode=toogle').then(r => r.text())) || '').trim();
     moodSessionActive = false;   // starting a box ends the implicit mood session
     // A row of the boxes list, or a box row of a search (rowPlayNow).
-    const boxName = btn.querySelector('.box-name, .tl-name')?.textContent || '';
+    const boxName = btn?.querySelector('.box-name, .tl-name')?.textContent || name || '';
     if (answer === 'TAG added')        setFeedback(`▶ ${boxName}`);
     else if (answer === 'TAG removed') setFeedback(`⏹ ${boxName}`);
     else                               setFeedback(boxName);
@@ -8023,7 +8032,16 @@ async function toggleBox(uid, btn) {
     setTimeout(refreshNowPlaying, 800);
     setTimeout(refreshNowPlaying, 3000);
   } catch(e) { setFeedback('Box error'); }
-  finally { btn.disabled = false; boxFillEnd(); }
+  finally { if (btn) btn.disabled = false; boxFillEnd(); }
+}
+/* "Turn on" / "Turn off" for a box reached from a search or its detail — the
+   only way to start one that is not pinned in the Boxes column (a double click
+   on its search row does it too, but nothing says so). The label reads the state
+   the column already polls. */
+function boxToggleItem(uid, name) {
+  const on = typeof OBJGRID !== 'undefined' && OBJGRID.isBoxActive(uid);
+  return { label: on ? 'Turn off' : 'Turn on', icon: on ? ICON_REMOVE : ICON_PLAYNOW,
+           action: () => toggleBox(uid, null, name) };
 }
 /* A box or an object being filled holds the dials the way a dial apply does: it
    pulses, and a mood gesture made meanwhile would race the fill it is part of.
