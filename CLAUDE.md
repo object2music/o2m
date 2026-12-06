@@ -2428,10 +2428,12 @@ open one, which is someone using it).
 
 Synced lines follow the local clock (`tickProgress`), the current one in the hero
 accent and scrolled a third of the way down the pane; a tap on a line seeks there.
-They run **`LYR_LAG_MS` (2600 ms) behind** the clock: Mopidy reports its
-pipeline's position, and the sound still crosses its output buffer and Snapcast's
-(`buffer = 2500`), which every speaker plays through — with a 200 ms lead lines lit
-0.5–1 s early, and at 600 ms behind still about a line early. Untimed text scrolls
+They run **`LYR_LAG_MS` (1800 ms) behind** the clock on a Snapcast instance, 0
+offline or with a local output (no `snap_ws_url`): Mopidy reports its pipeline's
+position, and the sound still crosses Snapcast's buffer (`buffer = 2500`), minus
+the ~0.4 s the fifo holds ahead of it, and a line is lit ~0.3 s before it is sung.
+At 600 ms lines lit about one early, at 2600 ms (2026-10-20 → 12-06) the previous
+line was still lit. Untimed text scrolls
 with the song (`lyricsFollowPlain`, the words spread over the track, nothing lit;
 a scroll by hand holds it 8 s).
 

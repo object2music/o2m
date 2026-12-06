@@ -2862,10 +2862,13 @@ function paintLyrics() {
   lyricsTick(clockPosMs());
 }
 /* What is heard trails the server's clock: Mopidy reports where its pipeline is,
-   and the sound still goes through its output buffer and, on a speaker, Snapcast's
-   (buffer = 2500 ms here), which every room speaker plays through. Lines lit
-   0.5-1 s early with a 200 ms lead, still about a line early at 600 ms behind. */
-const LYR_LAG_MS = 2600;
+   and the sound still goes through Snapcast's buffer (buffer = 2500 ms here), which
+   every room speaker plays through — minus what the fifo already holds ahead of it
+   (~0.4 s): about 2.1 s in all. A line is lit ~0.3 s before it is sung, as lyric
+   players do, so the eye is on it when the voice starts. Measured in use: at 600 ms
+   lines lit about one early, at 2600 ms the previous line was still lit.
+   An instance with no Snapcast plays to a local output: no buffer to wait for. */
+const LYR_LAG_MS = 1800;
 function lyricsTick(pos) {
   const d = LYR.data;
   if (!d) return;
@@ -2874,8 +2877,9 @@ function lyricsTick(pos) {
   if (!body || !pane || pane.hidden) return;
   if (!d.synced) { lyricsFollowPlain(body, pos); return; }
   let i = -1;
-  // Offline the device plays the file itself: no Snapcast buffer to wait for.
-  const lag = OFF.on ? 0 : LYR_LAG_MS;
+  // Offline the device plays the file itself, and an instance without Snapcast
+  // plays to its own output: no Snapcast buffer to wait for either way.
+  const lag = (OFF.on || !snapWsUrl) ? 0 : LYR_LAG_MS;
   for (let k = 0; k < d.synced.length && d.synced[k][0] <= pos - lag; k++) i = k;
   if (i === LYR.cur) return;
   body.querySelector('.lyr-line.on')?.classList.remove('on');
