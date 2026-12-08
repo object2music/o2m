@@ -4231,9 +4231,11 @@ const _SPOKEN_URI_RE = /podcast\+|youtube:video|(?:^|:)yt:|proxycast\.radiofranc
 function _isSpokenUri(u) {
   if (typeof u !== 'string') return false;
   if (_SPOKEN_URI_RE.test(u)) return true;
-  // An episode or a video the server keeps plays as file://… — what it IS comes
-  // from /api/played_meta (patchSubstitutedNames asks for every file:// uri).
-  const m = u.startsWith('file:') && _playedMeta.get(u);
+  // An episode or a video the server keeps plays as file://…, and a 'web:' item
+  // as a signed CDN url (https://…dmcdn.net/…) — what it IS comes from
+  // /api/played_meta (patchSubstitutedNames asks for every file:// uri and every
+  // unnamed http one). Without it a web: replay read as a live radio.
+  const m = /^(?:file|https?):/.test(u) && _playedMeta.get(u);
   return !!(m && m.uri && _SPOKEN_URI_RE.test(m.uri));
 }
 function _isStreamUri(u) {
