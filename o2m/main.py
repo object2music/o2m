@@ -4159,7 +4159,11 @@ if __name__ == "__main__":
         def api_spotipy_check():
             cache_handler = spotipy.cache_handler.CacheFileHandler(cache_path=o2mHandler.spotifyHandler.cache_path)        
             auth_manager = spotipy.oauth2.SpotifyOAuth(scope=o2mHandler.spotifyHandler.scope,cache_handler=cache_handler,show_dialog=True)
-            if not auth_manager.validate_token(cache_handler.get_cached_token()):
+            try:
+                ok = auth_manager.validate_token(cache_handler.get_cached_token())
+            except spotipy.oauth2.SpotifyOauthError:
+                ok = False                      # revoked: a sign-in is what is needed
+            if not ok:
                 return ("spotipy_init")
             else:
                 return ("spotipy_out")
@@ -4199,7 +4203,19 @@ if __name__ == "__main__":
                 o2mHandler.spotifyHandler.reload_sp()
                 return redirect('/api/spotipy_init')
 
-            if not auth_manager.validate_token(cache_handler.get_cached_token()):
+            try:
+                token_ok = auth_manager.validate_token(cache_handler.get_cached_token())
+            except spotipy.oauth2.SpotifyOauthError as e:
+                # A revoked refresh token raises here instead of reading as "no token",
+                # which served a bare 500 exactly when a new sign-in was needed. Drop
+                # the dead overlay and offer the sign-in.
+                print(f"spotipy_init: cached token unusable ({e}) - overlay dropped")
+                try:
+                    os.remove(o2mHandler.spotifyHandler.cache_path)
+                except OSError:
+                    pass
+                token_ok = False
+            if not token_ok:
                 # Step 1. Display sign in link when no token
                 auth_url = auth_manager.get_authorize_url()
                 return f'<h2><a href="{auth_url}">Sign in</a></h2>'
