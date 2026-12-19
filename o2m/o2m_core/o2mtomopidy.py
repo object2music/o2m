@@ -2162,7 +2162,7 @@ class O2mToMopidy:
                     self.add_tracks(active_box, uris=[u], max_results=1, force_option_type="library", library_link=link_by_uri.get(u, ''))
 
             #News
-            box1 = self.dbHandler.get_box_by_option_type('new') if base_counts.get('news', 0) > 0 else None
+            box1 = self.dbHandler.get_news_source_box() if base_counts.get('news', 0) > 0 else None
             if box1 is not None:
                 print(f"\nAUTO : News {base_counts['news']} tracks\n")
                 self._auto_bucket_from_box(active_box, box1, base_counts['news'], _pool(base_counts['news']),

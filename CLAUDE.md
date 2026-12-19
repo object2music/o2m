@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -489,6 +489,19 @@ known losses are filtered before the pick (this section) or recovered after it
 (`_add_resolved`), what remains is a Spotify track Mopidy cannot load, or a bucket
 whose source is short (a missing box, a rate limit, little history at that hour).
 Whether that is still a pattern is what the line is for.
+
+### A fill of 23 for 30: the playlists bucket with no Web API client
+After the daily reboot o2m can start before the DNS answers. `reload_sp` then found
+no token it could refresh, `sp` stayed None for the life of the process, and
+`get_playlists_tracks` answered nothing: 30 + the quick-start track − 8 = 23, four
+times in a month (2026-12-17). Now:
+- **a token that could not be CHECKED is asked again** in the background (15 s,
+  doubling to 5 min, `_reconnect_loop`), also when the instance account stands in for
+  the personal one meanwhile; a token Spotify calls dead (`invalid_grant`…) is not;
+- **the playlists bucket draws from the cached playlists on any failure**, not only
+  under a rate limit (`_cached_playlists_tracks`);
+- **the news bucket never draws a `tv:` box** (`get_news_source_box`): one typed `new`
+  holds no track, and drawing it left the bucket empty.
 
 ### Incoming: one way in, one way out
 A `new` track that crosses `threshold_playing_count_new` goes to the `incoming` box's

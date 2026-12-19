@@ -10,6 +10,7 @@ from playhouse.shortcuts import model_to_dict, dict_to_model
 from o2m_core import virtualbox
 from o2m_core import boxdirectives
 from o2m_core import boximage
+from o2m_core import tvcast
 from o2m_core.dbstate import DbState
 import hashlib
 from o2m_core.o2mmodels import (
@@ -381,6 +382,14 @@ class DatabaseHandler():
         if len(results) > 0:
             r = random.randint(0, len(results)-1)
             return results[r]
+
+    def get_news_source_box(self):
+        """The `new` box an AUTO mix draws its news bucket from, at random among
+        those that hold something for the tracklist. A `tv:` box typed `new`
+        resolves to no track, so drawing it left the whole bucket empty."""
+        boxes = [b for b in self.get_boxes_by_option_type('new')
+                 if not tvcast.is_tv_box(b.data)]
+        return random.choice(boxes) if boxes else None
 
     def get_boxes_by_option_type(self, option_type):
         """All boxes with this option_type (deterministic list — unlike

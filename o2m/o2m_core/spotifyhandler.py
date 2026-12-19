@@ -34,6 +34,8 @@ class SpotifyHandler:
         # sites test `self.sp is None`, so the attribute has to exist even when
         # every cache is revoked.
         self.sp = None
+        self._sp_lock = threading.RLock()      # one token refresh at a time
+        self._reconnect_thread = None
         self.init_token_sp()
 
     def set_db_handler(self, db_handler):
@@ -526,11 +528,60 @@ class SpotifyHandler:
         except Exception as e:
             print(f"seed instance cache error: {e}")
 
+    # What Spotify answers when a token is dead for good: asking again cannot help.
+    _DEAD_TOKEN_ERRORS = frozenset({'invalid_grant', 'invalid_client', 'unauthorized_client'})
+    RECONNECT_FIRST_S = 15
+    RECONNECT_MAX_S = 300
+
     def reload_sp(self):
         """(Re)build self.sp from the active per-user overlay (.cache_spotipy) if valid,
         else fall back to the instance baseline (.cache_spotify_instance). Returns the cache
-        path used, or None if neither holds a valid token."""
+        path used, or None if neither holds a valid token.
+
+        A cache that could not be CHECKED (no network yet, Spotify down) is asked again
+        in the background: after the daily reboot o2m can start before the DNS answers,
+        and it then ran without a Web API client for hours (2026-12-09)."""
+        path, unchecked = self._load_sp()
+        if unchecked:
+            self._start_reconnect()
+        return path
+
+    def _start_reconnect(self):
+        with self._sp_lock:
+            if self._reconnect_thread is not None:
+                return
+            self._reconnect_thread = threading.Thread(
+                target=self._reconnect_loop, name='spotify-reconnect', daemon=True)
+            self._reconnect_thread.start()
+
+    def _reconnect_loop(self, sleep=time.sleep):
+        """Retry until every cache got an answer, good or bad."""
+        wait = self.RECONNECT_FIRST_S
+        while True:
+            sleep(wait)
+            try:
+                with self._sp_lock:
+                    path, unchecked = self._load_sp()
+                    if not unchecked:
+                        # Cleared under the lock, so a failure reported right after
+                        # this starts a new thread rather than trusting this one.
+                        self._reconnect_thread = None
+                        print(f"Spotify Web API: reconnected from {path}" if path else
+                              "Spotify Web API: no usable token, a new sign-in is needed")
+                        return
+            except Exception as e:
+                print(f"Spotify reconnect error: {e}")
+            wait = min(wait * 2, self.RECONNECT_MAX_S)
+
+    def _load_sp(self):
+        """One attempt: (cache path used or None, whether a preferred cache could not
+        be checked for a reason that may pass)."""
+        with self._sp_lock:
+            return self._load_sp_locked()
+
+    def _load_sp_locked(self):
         import requests
+        unchecked = False
         for path in (self.cache_path, self.instance_cache_path):
             cache_handler = spotipy.cache_handler.CacheFileHandler(cache_path=path)
             tok = cache_handler.get_cached_token()
@@ -554,6 +605,8 @@ class SpotifyHandler:
                 if not auth_manager.validate_token(tok):
                     continue
             except Exception as e:
+                if getattr(e, 'error', None) not in self._DEAD_TOKEN_ERRORS:
+                    unchecked = True
                 print(f"Spotify token in {path} is unusable ({e}) - ignoring this cache.")
                 continue
             session = requests.Session()
@@ -567,9 +620,9 @@ class SpotifyHandler:
             # retries=0: disable spotipy's internal blocking retry-on-429.
             # Our _on_rate_limit() handles 429 immediately without freezing the thread.
             self.sp = spotipy.Spotify(auth_manager=auth_manager, retries=0, requests_session=session)
-            return path
+            return path, unchecked
         print("Token is not valid (no active overlay nor instance baseline)")
-        return None
+        return None, unchecked
 
     def init_token_sp(self):
         self.seed_instance_cache_if_absent()
@@ -1334,28 +1387,36 @@ class SpotifyHandler:
     #                         #t_list.append(track['uri'])
     #     return (t_list,lib_link)
 
+    def _cached_playlists_tracks(self, limit, why):
+        """The same draw from the playlists in the database, for whenever Spotify
+        cannot be asked: one random track from each of *limit* playlists."""
+        if not self._db:
+            return ([], [])
+        hidden = self._db.get_hidden_playlist_ids()
+        cached_ids = [i for i in self._db.get_all_cached_playlist_ids(in_library_only=True)
+                      if i not in hidden]
+        if cached_ids:
+            print(f"get_playlists_tracks: {why}, using {len(cached_ids)} cached playlists")
+            t_list, lib_link = [], []
+            selected = random.sample(cached_ids, min(limit, len(cached_ids)))
+            for pid in selected:
+                uris = self._db.get_playlist_track_uris(pid)
+                if uris:
+                    t_list.append(random.choice(uris))
+                    lib_link.append(f"spotify:playlist:{pid}")
+            if t_list:
+                return (t_list, lib_link)
+        print(f"get_playlists_tracks: {why}, playlist cache empty — falling back to play history")
+        fallback = self._db.get_random_played_track_uris(limit)
+        if fallback:
+            return (fallback, ['o2m:history'] * len(fallback))
+        return ([], [])
+
     def get_playlists_tracks(self,limit=1,discover_level=5):
         if self._is_rate_limited():
-            if self._db:
-                hidden = self._db.get_hidden_playlist_ids()
-                cached_ids = [i for i in self._db.get_all_cached_playlist_ids(in_library_only=True)
-                              if i not in hidden]
-                if cached_ids:
-                    print(f"get_playlists_tracks: rate-limited, using {len(cached_ids)} cached playlists")
-                    t_list, lib_link = [], []
-                    selected = random.sample(cached_ids, min(limit, len(cached_ids)))
-                    for pid in selected:
-                        uris = self._db.get_playlist_track_uris(pid)
-                        if uris:
-                            t_list.append(random.choice(uris))
-                            lib_link.append(f"spotify:playlist:{pid}")
-                    if t_list:
-                        return (t_list, lib_link)
-                print(f"get_playlists_tracks: rate-limited, playlist cache empty — falling back to play history")
-                fallback = self._db.get_random_played_track_uris(limit)
-                if fallback:
-                    return (fallback, ['o2m:history'] * len(fallback))
-            return ([], [])
+            return self._cached_playlists_tracks(limit, 'rate-limited')
+        if self.sp is None:
+            return self._cached_playlists_tracks(limit, 'no Spotify client')
         #Get random tracks from a selection of user's playlists
         t_list=[]
         lib_link=[]
@@ -1363,9 +1424,12 @@ class SpotifyHandler:
         try:
             playlists_response = self.sp.current_user_playlists()
         except Exception as val_e:
-            print(f"Erreur playlist : {val_e}")
-            return ([], [])
+            if getattr(val_e, 'http_status', None) == 429:
+                self._on_rate_limit(val_e)
+            print(f"Playlist listing error: {val_e}")
+            return self._cached_playlists_tracks(limit, 'Spotify did not answer')
 
+        # An empty listing is an answer (an account with no playlist), not a failure.
         if not playlists_response or not playlists_response['items']:
             return ([], [])
 
