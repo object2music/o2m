@@ -174,3 +174,4 @@ mopidy/credentials.json
 # Build artefacts of the Mopidy-O2M extension (pip wheel / setuptools).
 mopidy/mopidy-o2m/build/
 mopidy/mopidy-o2m/*.egg-info/
+O2M_ETAT_FONCTIONNEL.md
