@@ -130,7 +130,6 @@
   .st-tabs button { flex-direction: column; gap: calc(4px * var(--ui)); padding: calc(6px * var(--ui)) 0 calc(8px * var(--ui));
     font-family: var(--font); font-weight: 600; font-size: calc(12px * var(--ui)); letter-spacing: 0; }
   .st-tiles { gap: calc(14px * var(--ui)) calc(10px * var(--ui)); grid-template-columns: repeat(auto-fill, minmax(calc(88px * var(--ui)), 1fr)); }
-  .st-four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .st-discs { grid-template-columns: repeat(auto-fill, minmax(calc(76px * var(--ui)), 1fr)); }
   .st-mini-top .o2m-mark { font-size: calc(18px * var(--ui)); }
   .st-mini-tiles i { height: calc(8px * var(--ui)); }

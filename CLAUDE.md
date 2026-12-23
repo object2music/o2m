@@ -2797,6 +2797,11 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   absence of a mood. Untagged music is `No mood`, drawn faint; no music, no row. `stack` is the same rows joined, legends underneath. **A legend is
   one line, always** (`fitKeys`): words shorten, then the smallest groups lose theirs (Hidden
   and Trash after the others), never their figure. Under Time a square is a slice of the minutes.
+- **A fourth form, Titled** (`o2m-dash` = `named`, 2026-12-23): the title before its row and no
+  legend, each figure under the first of its own squares (`placeKeys`): the largest groups
+  get their name first, a label may slide to make room and then carries a stroke of its colour.
+- **In the rows, pointing at a group (a tap on a phone, for 8 s) leaves its entries alone lit
+  in EVERY row** (`markPick`): what the new ones are, their mood, their share of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and
   box, ingredient, candidates weighed, tracks kept. `FillProgress` (`o2m_core/fillprogress.py`)
   is fed from `filling()`, `one_box_changed`, the AUTO buckets, each box line, `_selection_pool`
