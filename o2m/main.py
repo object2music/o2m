@@ -4445,6 +4445,8 @@ with the house Premium account.</li>
             o2mHandler.arm_start_watch(event.tl_track.tlid, track.uri)
             # A channel or a radio set to play louder: raised now, lowered on its end.
             o2mHandler.apply_volume_boost(event.tl_track.tlid, uri)
+            # What comes next may have been heard elsewhere since it was queued.
+            threading.Thread(target=o2mHandler.drop_heard_elsewhere, daemon=True).start()
 
         # Fonction called when tracked skipped OR completly finished
         #@mopidy.audio.AudioListener.state_changed("PLAYING","PAUSED",None)

@@ -11,6 +11,9 @@ from o2m_core import virtualbox
 from o2m_core import boxdirectives
 from o2m_core import boximage
 from o2m_core import tvcast
+from o2m_core import episodeid
+import functools
+import operator
 from o2m_core.dbstate import DbState
 import hashlib
 from o2m_core.o2mmodels import (
@@ -1269,6 +1272,9 @@ class DatabaseHandler():
         pool_size = min(max(limit, 1) * 4, 60)
         query = self._unfinished_query(discover_level).limit(pool_size)
         pool = [o.uri for o in self.transform_query_to_list(query)]
+        # Left halfway in one feed and finished in another is finished.
+        done = self.episodes_done(pool)
+        pool = [u for u in pool if episodeid.item_key(u) not in done]
         if not pool:
             return []
         # DL-scaled stochastic pick over the recency-ranked pool (Efraimidis-Spirakis):
@@ -1672,6 +1678,35 @@ class DatabaseHandler():
             return bool(t and t.disliked)
         except Exception:
             return False
+
+    def episodes_done(self, uris):
+        """{episodeid.item_key: when (naive UTC) or None} for the spoken items among
+        *uris* that were finished or rejected, under THIS uri or under any other
+        carrying the same episode (see o2m_core/episodeid.py). One query."""
+        uris = [u for u in (uris or []) if u and episodeid.item_key(u)]
+        if not uris:
+            return {}
+        guids = {g for g in map(episodeid.guid_of, uris) if g}
+        exact = [self.podcast_uri_remove_max_results(u) for u in uris if not episodeid.guid_of(u)]
+        same = []
+        if exact:
+            same.append(Track.uri << exact)
+        if guids:
+            # The prefix keeps this on the primary key's range, and finished rows
+            # are a fraction of it: ~30 ms for 40 episodes over 14,000.
+            same.append(Track.uri.startswith('podcast+')
+                        & functools.reduce(operator.or_, [Track.uri.endswith('#' + g) for g in guids]))
+        out = {}
+        try:
+            for t in Track.select(Track.uri, Track.last_read_date, Track.disliked, Track.disliked_at).where(
+                    ((Track.read_count_end > 0) | (Track.disliked == 1))
+                    & functools.reduce(operator.or_, same)):
+                k = episodeid.item_key(t.uri)
+                whens = [w for w in (t.last_read_date, t.disliked_at if t.disliked else None, out.get(k)) if w]
+                out[k] = max(whens) if whens else None
+        except Exception as e:
+            print(f"episodes_done: {e}")
+        return out
 
     def disliked_uris(self, uris):
         """The subset of *uris* explicitly rejected — one query, for the filters

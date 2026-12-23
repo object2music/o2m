@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -646,6 +646,19 @@ every visitor a login to the whole app.
 - **Budget sharing**: a box mixing several feeds shares its `max_results` between them in a
   rolling fashion, so one prolific feed cannot crowd out the others. Since 2026-10-06
   that is the rule for every line of a box, not only feeds (see *One budget per box*).
+- **One episode, several feeds** (`o2m_core/episodeid.py` + `test_episodeid.py`,
+  2026-12-23). Radio France files one broadcast in several feeds, often under another
+  title, with the SAME guid (840 of 13,200 episodes): heard under one, it came back
+  under the other the same morning. `item_key` is what two uris of one item share (a
+  guid of 16 characters or more, else the canonical uri), and three places ask it:
+  the unread filters (`DatabaseHandler.episodes_done`: finished or disliked in ANY
+  feed), `add_tracks` (a spoken item still to come is not queued twice, whichever box
+  brings it) and `drop_heard_elsewhere`, run at each track start: what comes next and
+  was finished SINCE it was queued (`queued_at`) — on a Pi, a phone, in the other
+  feed — leaves the queue. Never the item playing, nor one added by hand.
+- **A bulletin is the latest edition or nothing** (`latest_only`): once today's 8h was
+  heard, `infos:library` gave yesterday's. A box left empty that way is asked again by
+  the watchdog after 10 min, not at every poll (`_health_empty`).
 - **Rejection**: two early skips retire an episode from the resume pool; one
   **dislike** retires it immediately and everywhere — see the like/dislike section.
 - **Resume**: any spoken item resumes at its saved position (minus 10s) — and

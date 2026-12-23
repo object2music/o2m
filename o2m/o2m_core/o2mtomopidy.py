@@ -12,6 +12,7 @@ from o2m_core import boxdirectives as bdir
 from o2m_core import webmedia
 from o2m_core import selection
 from o2m_core import boxbudget
+from o2m_core import episodeid
 from o2m_core import virtualbox as vbox
 from o2m_core.fairlock import FairRLock
 from o2m_core.player import InertPlayer
@@ -250,6 +251,7 @@ class O2mToMopidy:
 
         self.default_box_uid = self.configO2M.get("default_box_uid", "").strip() or None
         self._health_check_last = 0  # cooldown gate for check_active_boxes_health
+        self._health_empty = None    # boxes a refill left empty (nothing to play)
         # The degraded player: the cache read with no database, and the uid it
         # is playing right now (see play_from_cache). Empty on every instance
         # whose database answers, which is all of them until one does not.
@@ -1457,6 +1459,17 @@ class O2mToMopidy:
                     print("Warning: No valid URIs to add (after filtering); skipping add_tracks")
                     return 0
 
+                # A spoken item still to come is not queued a second time, whichever
+                # box or feed brings it (episodeid.item_key). Before the cap, so the
+                # place goes to the next one.
+                if any(episodeid.item_key(u) for u in uris):
+                    _before = len(uris)
+                    uris = episodeid.not_queued(uris, self._upcoming_uris())
+                    if len(uris) < _before:
+                        print(f"add_tracks: {_before - len(uris)} spoken item(s) already queued")
+                    if not uris:
+                        return 0
+
                 # Enforce the budget. max_results was only ever used as a `> 0` guard
                 # here, so the whole list was added whatever the caller asked for:
                 # every caller passes a computed budget (meta_fill's per-box share,
@@ -1638,6 +1651,7 @@ class O2mToMopidy:
                             'library_link':    library_link,
                             'library_display': library_display,
                             'box_id':          active_box.uid,
+                            'queued_at':       datetime.datetime.utcnow(),
                         }
                         self._note_membership(self._track_info[tl_track.tlid])
                         # The row is the CANONICAL uri's: Mopidy hands back what it was
@@ -3124,7 +3138,9 @@ class O2mToMopidy:
             if info_url != "":
                 info_url = "podcast+https://radiofrance-podcast.net/podcast09/" + info_url + "?max_results=1"
                 print (info_url)
-                tracklist_uris = self.add_podcast_from_channel(box,info_url, max_results)
+                # The latest edition or nothing: once it has been heard, the one
+                # behind it is yesterday's.
+                tracklist_uris = self.add_podcast_from_channel(box,info_url, max_results, latest_only=True)
                 return tracklist_uris
         except Exception as val_e: 
             print(f"Erreur : {val_e}")
@@ -3195,7 +3211,7 @@ class O2mToMopidy:
         print(f"web: {page_url} -> {len(uris)} playable / {len(items)} found")
         return uris[:max_results] if max_results else uris
 
-    def add_podcast_from_channel(self,box,uri, max_results):
+    def add_podcast_from_channel(self,box,uri, max_results, latest_only=False):
         feedurl = uri.split("+")[1]
         #parsing url ?
         par = parse.parse_qs(parse.urlparse(feedurl).query)
@@ -3207,7 +3223,7 @@ class O2mToMopidy:
         else : max_results_pod = max_results
         #volume=parse.parse_qs(parse.urlparse(feedurl).query)['volume'][0]
 
-        shows = self.get_unread_podcasts(uri, 0, max_results_pod)
+        shows = self.get_unread_podcasts(uri, 0, max_results_pod, latest_only=latest_only)
         #print(f'Shows : {shows}')
         #print(f'max_results_pod : {max_results_pod}')
         #self.add_tracks(box, shows, max_results_pod)
@@ -3281,11 +3297,15 @@ class O2mToMopidy:
             print(f"Podcast feed skipped ({url}): {e}")
             return []
 
-    def get_unread_podcasts(self, data, last_track_played, max_results=15):
+    def get_unread_podcasts(self, data, last_track_played, max_results=15, latest_only=False):
         uris = []
         feedurl = data.split("+")[1]
 
         shows = self.get_podcast_from_url(feedurl)
+        if latest_only:
+            # Feeds are read newest first (option_sort 'desc').
+            shows = [i for i in shows if "app_rf_promotion" not in i.uri][:1]
+        done = self.dbHandler.episodes_done([i.uri for i in shows])
         # Filter first, cut after. The feed used to be cut to max_results BEFORE the
         # read episodes were dropped, so a feed whose share is 1 gave nothing as
         # soon as its latest episode had been heard, however many unread ones
@@ -3293,6 +3313,8 @@ class O2mToMopidy:
         for item in shows:
             if max_results and len(uris) >= max_results:
                 break
+            if episodeid.item_key(item.uri) in done:
+                continue   # finished or rejected, in this feed or another
             stat_pod = self.dbHandler.get_stat_by_uri(item.uri)
             if (stat_pod):
                 #An explicit dislike drops the episode before any other rule
@@ -3312,8 +3334,9 @@ class O2mToMopidy:
         Extracted from get_unread_podcasts so RSS podcasts and Radio France
         OpenAPI episodes (plain https mp3, no 'podcast+' marker) share one rule."""
         out = []
+        done = self.dbHandler.episodes_done(uris)
         for uri in uris or []:
-            if not uri or "app_rf_promotion" in uri:
+            if not uri or "app_rf_promotion" in uri or episodeid.item_key(uri) in done:
                 continue
             stat = self.dbHandler.get_stat_by_uri(uri)
             if stat is None:
@@ -3863,16 +3886,24 @@ class O2mToMopidy:
         except Exception:
             return
         if length:
+            self._health_empty = None
             return
         now = time.time()
         if now - self._health_check_last < 15:
             return   # a refill was already attempted recently; don't hammer mopidy
+        # Boxes that a refill left empty have nothing to play (a bulletin already
+        # heard): asked again after 10 min, not at every poll.
+        uids = frozenset(b.uid for b in self.activeboxs)
+        if self._health_empty == uids and now - self._health_check_last < 600:
+            return
         self._health_check_last = now
         print(f"check_active_boxes_health: {len(self.activeboxs)} active box(es) but empty "
               f"tracklist (mopidy restarted independently?) — auto-refilling")
         try:
             with self.filling():
                 self.reload_active_boxes()
+            if not self.mopidyHandler.tracklist.get_length():
+                self._health_empty = uids
         except Exception as e:
             print(f"check_active_boxes_health: reload error: {e}")
 
@@ -3937,7 +3968,9 @@ class O2mToMopidy:
         except Exception as e:
             print(f"drop_track_from_tracklist: {e}")
             return {'removed': 0, 'skipped': False}
-        doomed = [t for t in tl if self.get_spotify_uri(t.track.uri) == uri]
+        key = episodeid.item_key(uri)   # the same episode queued from another feed goes too
+        doomed = [t for t in tl for c in [self.get_spotify_uri(t.track.uri)]
+                  if c == uri or (key and episodeid.item_key(c) == key)]
         if not doomed:
             return {'removed': 0, 'skipped': False}
         skipped = False
@@ -3954,6 +3987,53 @@ class O2mToMopidy:
             print(f"drop_track_from_tracklist remove: {e}")
             return {'removed': 0, 'skipped': skipped}
         return {'removed': len(doomed), 'skipped': skipped}
+
+    def _upcoming_uris(self):
+        """Canonical uris of the track playing and of everything after it."""
+        try:
+            tl = self.mopidyHandler.tracklist.get_tl_tracks() or []
+            idx = self.mopidyHandler.tracklist.index()
+            return [self.get_spotify_uri(t.track.uri) for t in tl[idx or 0:]]
+        except Exception as e:
+            print(f"_upcoming_uris: {e}")
+            return []
+
+    def drop_heard_elsewhere(self):
+        """Take out of the queue the spoken items finished (or rejected) SINCE they
+        were queued. The unread filters only run at fill time, and the database is
+        shared: an episode heard on another instance, on a phone offline or through
+        another feed stayed queued here for hours.
+
+        Run at each track start, on what comes AFTER it: the item playing is never
+        touched, so a row played by hand plays, heard or not. Only what a fill
+        queued counts (`queued_at`), and only a listen later than that — an episode
+        a box names on purpose, finished long ago, keeps its place."""
+        if self.is_filling() or not self._box_lock.acquire(timeout=1):
+            return 0                                # the next track start will do it
+        try:
+            idx = self.mopidyHandler.tracklist.index()
+            if idx is None:
+                return 0
+            queued = {}
+            for t in (self.mopidyHandler.tracklist.get_tl_tracks() or [])[idx + 1:]:
+                since = (self._track_info.get(t.tlid) or {}).get('queued_at')
+                uri = self.get_spotify_uri(t.track.uri)
+                if since and episodeid.item_key(uri):
+                    queued[t.tlid] = (uri, since)
+            done = self.dbHandler.episodes_done([u for u, _ in queued.values()])
+            doomed = [tlid for tlid, (u, since) in queued.items()
+                      if (done.get(episodeid.item_key(u)) or since) > since]
+            if doomed:
+                self.mopidyHandler.tracklist.remove({'tlid': doomed})
+                for tlid in doomed:
+                    self._track_info.pop(tlid, None)
+                print(f"queue: {len(doomed)} spoken item(s) heard since they were queued, removed")
+            return len(doomed)
+        except Exception as e:
+            print(f"drop_heard_elsewhere: {e}")
+            return 0
+        finally:
+            self._box_lock.release()
 
     def _shuffle_start(self, start_index):
         """A shuffle never reaches the track playing or anything before it.
