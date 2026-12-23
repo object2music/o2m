@@ -1427,10 +1427,10 @@ function renderSettings() {
       <div class="set-sec-h">Queue dashboard</div>
       <div class="set-note">What the queue is made of, at the head of the Mood section, and
         what a fill is doing while it runs. Dots show one reading at a time; Rows of squares
-        show status, type, played before and time together, each row the whole queue. Stored in this browser.</div>
+        show status, type, played before and time together, each row the whole queue; joined, the legends are underneath. Stored in this browser.</div>
       <div class="set-row">
         <select id="queue-dash-view" class="set-select">
-          ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['0', 'Hidden']].map(([v, l]) =>
+          ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['stack', 'Rows of squares, joined'], ['0', 'Hidden']].map(([v, l]) =>
             `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.view === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>

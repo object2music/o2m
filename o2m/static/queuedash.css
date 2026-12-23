@@ -83,13 +83,22 @@
 
 /* ── The other form: rows of squares, each one the whole queue ── */
 .qd-rows, #queue-dash.rows > :not(.qd-rows, .qd-line) { display: none; }
-#queue-dash.rows > .qd-rows { display: grid; gap: calc(9px * var(--ui)); }
+#queue-dash.rows > .qd-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(9px * var(--ui)); }
 .qd-row[hidden] { display: none; }
 .qd-keys {
-  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 calc(10px * var(--ui));
+  display: flex; gap: calc(8px * var(--ui)); white-space: nowrap; overflow: hidden; min-width: 0;
   font-size: var(--t-label); line-height: calc(16px * var(--ui)); margin-bottom: calc(4px * var(--ui));
 }
-.qd-name { font-weight: 700; min-width: calc(42px * var(--ui)); }
+.qd-name { font-weight: 700; flex: none; min-width: calc(42px * var(--ui)); }
+.rows .qd-key { flex: none; cursor: default; }
+.rows .qd-key em { max-width: none; }
+.rows .qd-key em:empty { display: none; }
+/* Joined: the four strips as one block, then the four legends in the same order. */
+#queue-dash.stack > .qd-rows { gap: 0; }
+.stack .qd-row:not([hidden]) { display: contents; }
+.stack .qd-strip { order: 1; margin-bottom: calc(3px * var(--ui)); }
+.stack .qd-keys { order: 2; margin: 0; line-height: calc(18px * var(--ui)); }
+.stack .qd-row:first-child .qd-keys { margin-top: calc(6px * var(--ui)); }
 .rows .qd-key i { border-radius: 1px; }
 .rows.filling .qd-key { opacity: 1; }
 .rows .qd-line { margin-top: calc(6px * var(--ui)); }
@@ -104,8 +113,12 @@
   border: calc(1.5px * var(--ui)) solid var(--text);
 }
 
-/* A phone wraps the same words over three lines. */
-@media (max-width: 699px) { .qd-detail { min-height: calc(54px * var(--ui)); } }
+/* A phone wraps the same words over three lines — the rows' legends never do. */
+@media (max-width: 699px) {
+  .qd-keys { gap: calc(6px * var(--ui)); }
+  .rows .qd-key { gap: calc(3px * var(--ui)); }
+  .qd-detail { min-height: calc(54px * var(--ui)); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .qd-dots, .qd-dot, .qd-dot::before, .qd-bar i { transition: none; }

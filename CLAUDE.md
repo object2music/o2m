@@ -2792,7 +2792,9 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   width, so shares compare from row to row; the entry playing or hovered is marked in
   each. **Type** is `origin_of`: the kind of source (playlists, albums & artists, tags,
   habits, discovery…), a long queue having some twenty source NAMES. A server that does not
-  answer it gets no such row. Under Time a square is a slice of the minutes.
+  answer it gets no such row. `stack` is the same rows joined, legends underneath. **A legend is
+  one line, always** (`fitKeys`): words shorten, then the smallest groups lose theirs, never
+  their figure. Under Time a square is a slice of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and
   box, ingredient, candidates weighed, tracks kept. `FillProgress` (`o2m_core/fillprogress.py`)
   is fed from `filling()`, `one_box_changed`, the AUTO buckets, each box line, `_selection_pool`
