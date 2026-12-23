@@ -101,6 +101,25 @@
 :is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="mood"] { --r1: #986600; --r2: #e29b00; --r3: #ffd394; }
 :is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="known"] { --r1: #015f0d; --r2: #029f1d; --r3: #66ec69; }
 :is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="time"] { --r1: #4d20ba; --r2: #7e64fb; --r3: #c5c3fe; }
+/* One colour for all the rows, a heat map's: the theme's accent, darker and
+   paler. Orange goes to apricot rather than to the pink its own tints are. */
+#queue-dash { --h1: #ffcfa3; --h2: #ff6a10; --h3: #6b2600; }
+[data-theme="overprint"] #queue-dash { --h1: #9c3500; --h2: #ff6a10; --h3: #ffe2c7; }
+[data-theme="mono"] #queue-dash { --h1: #971e00; --h2: #ff3b00; --h3: #fed7ce; }
+:is([data-theme="creme"], [data-theme="bulletin"]) #queue-dash { --h1: #8d0050; --h2: #e85297; --h3: #fecfdf; }
+[data-theme="invert"] #queue-dash {
+  --h1: color-mix(in oklab, var(--hero-accent) 40%, #fff); --h2: var(--hero-accent);
+  --h3: color-mix(in oklab, var(--hero-accent) 40%, #000);
+}
+/* Invert's accent changes with the track, from blue to yellow: held to one lightness. */
+@supports (color: oklch(from red .5 c h)) {
+  [data-theme="invert"] #queue-dash {
+    --h1: oklch(from var(--hero-accent) .87 calc(c * .45) h);
+    --h2: oklch(from var(--hero-accent) .68 c h);
+    --h3: oklch(from var(--hero-accent) .36 calc(c * .5) h);
+  }
+}
+#queue-dash.heat .qd-row { --r1: var(--h1); --r2: var(--h2); --r3: var(--h3); }
 /* The theme's two inks (queuedash.js, INK): the accent, the ink at four strengths, and
    borders. Drawn over the ground, never mixed with it, Bulletin2's being a picture. */
 #queue-dash { --qd-a: var(--accent); }

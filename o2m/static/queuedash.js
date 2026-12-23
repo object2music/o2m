@@ -26,7 +26,8 @@
    Colours: the categorical palette of queuedash.css, one slot per entity and
    never per rank, in the order it was checked for colour blindness — so statuses
    and slots are listed in that order. The rows have a scale of their own, one hue
-   each (shades), or the theme's two inks (INK, `o2m-dash-colours`). `o2m-dash`, per device: 1 the dots, rows, stack,
+   each (shades), or by `o2m-dash-colours` one hue for all (heat), or the theme's
+   two inks (INK). `o2m-dash`, per device: 1 the dots, rows, stack,
    0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
@@ -34,7 +35,7 @@
 
 const QDASH = (() => {
   const KEY = 'o2m-dash', LENS_KEY = 'o2m-dash-lens';
-  const COLOURS_KEY = 'o2m-dash-colours', COLOURS = ['hues', 'ink'];
+  const COLOURS_KEY = 'o2m-dash-colours', COLOURS = ['hues', 'heat', 'ink'];
   const LENSES = ['status', 'source', 'known', 'time'];
   const OTHER = 'var(--qd-other)';
   const slot = (n) => `var(--qd-${n})`;
@@ -219,6 +220,7 @@ const QDASH = (() => {
     root.classList.toggle('rows', inRows());
     root.classList.toggle('stack', state.view === 'stack');
     root.classList.toggle('ink', state.colours === 'ink');
+    root.classList.toggle('heat', state.colours === 'heat');
   }
   function setView(v) {
     state.view = VIEWS.includes(v) ? v : '1';

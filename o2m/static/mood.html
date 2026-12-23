@@ -1428,14 +1428,14 @@ function renderSettings() {
       <div class="set-note">What the queue is made of, at the head of the Mood section, and
         what a fill is doing while it runs. Dots show one reading at a time; Rows of squares
         show status, type, played before and time together, each row the whole queue; joined, the legends are underneath.
-        In the theme's colours, the accent is what is new to you, grey what you know. Stored in this browser.</div>
+        In accent and grey, the accent is what is new to you, grey what you know. Stored in this browser.</div>
       <div class="set-row">
         <select id="queue-dash-view" class="set-select">
           ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['stack', 'Rows of squares, joined'], ['0', 'Hidden']].map(([v, l]) =>
             `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.view === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
         <select id="queue-dash-colours" class="set-select" aria-label="Colours of the rows">
-          ${[['hues', 'Rows: one colour each'], ['ink', "Rows: the theme's colours"]].map(([v, l]) =>
+          ${[['hues', 'Rows: one colour each'], ['heat', 'Rows: one colour for all, in shades'], ['ink', "Rows: the theme's accent and grey"]].map(([v, l]) =>
             `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.colours === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>

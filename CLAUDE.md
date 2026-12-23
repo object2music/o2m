@@ -2818,8 +2818,9 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   Mono, Overprint and Invert. Strong to faint in the order of the groups, spread over the
   groups PRESENT (`shades`): fixed per group, library, new and favorites were one colour.
 
-- **The rows have a second palette, the theme's two inks** (Settings → Queue dashboard,
-  `o2m-dash-colours` = `ink`, per device, off by default): the accent is what is new to you
+- **The rows have two more palettes** (Settings → Queue dashboard, `o2m-dash-colours`, per
+  device). `heat`: ONE hue for every row, the theme's accent from strong to pale (`--h1` to
+  `--h3`), spread over the groups present like the five. `ink`, the theme's two inks: the accent is what is new to you
   (New, Discovery, Never played), grey what you know, a border what is set aside or missing.
   A group always looks the same there (`INK`). Drawn over the ground with transparency,
   Bulletin2's being a picture; `--qd-a` is the accent, except where the theme's own is its
