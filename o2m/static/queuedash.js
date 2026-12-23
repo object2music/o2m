@@ -26,7 +26,7 @@
    Colours: the categorical palette of queuedash.css, one slot per entity and
    never per rank, in the order it was checked for colour blindness — so statuses
    and slots are listed in that order. The rows have a scale of their own, one hue
-   each (shade). `o2m-dash`, per device: 1 the dots, rows, stack,
+   each (shades). `o2m-dash`, per device: 1 the dots, rows, stack,
    0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
@@ -58,20 +58,18 @@ const QDASH = (() => {
   const VIEWS = ['1', 'rows', 'stack', '0'];
   const ROWS = [['status', 'Status'], ['origin', 'Type'], ['mood', 'Mood'], ['known', 'Played'], ['time', 'Time']];
   /* A row is ONE hue, from strong to faint in the order of its groups: the hue says
-     which row, the shade which group. The three stops (--r1 to --r3) are the theme's
-     own, in queuedash.css. A group keeps its shade whether or not its neighbours are
-     there, so nothing is repainted as a queue fills. */
-  const SHADES = {};
-  for (const [k] of ROWS) {
-    const keys = GROUPS[k].map(g => g[0]).filter(x => x !== 'other' && x !== 'none');
-    keys.forEach((x, i) => { (SHADES[k] ||= {})[x] = i / Math.max(1, keys.length - 1); });
-  }
-  SHADES.time = { music: .2, voice: .75 };       // two groups: neither end of the scale
-  function shade(row, g) {
-    const t = SHADES[row][g.key];
-    if (t == null) return g.key === 'none' ? g.color : 'var(--r3)';
-    const [a, b, u] = t < .5 ? [1, 2, t * 2] : [2, 3, t * 2 - 1];
-    return `color-mix(in oklab, var(--r${b}) ${Math.round(100 * u)}%, var(--r${a}))`;
+     which row, the shade which group. The three stops (--r1 to --r3) are in
+     queuedash.css. The shades are spread over the groups PRESENT: with one fixed shade
+     per group, a queue of library, new and favorites drew its three neighbours alike,
+     the rest of the scale kept for six groups that were not there. */
+  function shades(groups) {
+    const g = groups.filter(x => x.key !== 'none');         // an absence stays grey
+    g.forEach((x, i) => {
+      const t = g.length === 1 ? .4 : g.length === 2 ? [.15, .8][i] : i / (g.length - 1);
+      const [a, b, u] = t < .5 ? [1, 2, t * 2] : [2, 3, t * 2 - 1];
+      x.color = `color-mix(in oklab, var(--r${b}) ${Math.round(100 * u)}%, var(--r${a}))`;
+    });
+    return groups;
   }
   // Under the title "Played", short: a phone has to hold the four on a line or so.
   const SHORT = { albums: 'Albums', never: 'Never', old: '> 3 months', mid: '< 3 months', recent: '< 2 weeks' };
@@ -371,8 +369,7 @@ const QDASH = (() => {
       if (state.items.length && !of.length && !missing()) row.hidden = true;     // no music: no moods
       if (row.hidden) continue;
       // A radio has no minutes: Status and Type already count it.
-      const groups = grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio')
-        .map(x => ({ ...x, color: shade(k, x) }));
+      const groups = shades(grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio'));
       if (k === 'time') paintSlices(g, slices(groups, state.items.length));
       else paintDots(g, groups);
       const val = (x) => k === 'time' ? dur(sumMs(x.items)) : x.items.length;

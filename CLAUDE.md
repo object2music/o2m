@@ -2812,11 +2812,11 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   the row is opened (66,800 rows here have one and no play).
 - **Colours** are one slot per entity, in the order checked for colour blindness on the
   themes' four grounds; the legend says every figure in words, four light slots being under 3:1.
-  **The rows have one hue each instead**, from strong to faint in the order of their
-  groups (`shade`, `--r1` to `--r3`): the hue says which row, the shade which group. The
-  hues are the theme's (Mono, Overprint and Invert have two inks, so accent and ink take
-  turns; Invert's follows the track). A group keeps its shade whatever its neighbours. Nine
-  shades sit about 0.06 of lightness apart, so a wider gap marks where a group starts.
+  **The rows have one hue each instead** (`--r1` to `--r3`): Status blue, Type red, Mood
+  amber, Played green, Time violet, from that same palette and **the same in every theme**.
+  Drawn from each theme's charter for a day, they came out alike: two inks taking turns in
+  Mono, Overprint and Invert. Strong to faint in the order of the groups, spread over the
+  groups PRESENT (`shades`): fixed per group, library, new and favorites were one colour.
 
 ## Track rows: one renderer, one gesture set
 
