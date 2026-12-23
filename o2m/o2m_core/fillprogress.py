@@ -13,6 +13,7 @@ import threading
 import time
 
 from o2m_core.cachelayout import source_label
+from o2m_core.util import mood_from_energy_valence
 
 MAX_DONE = 60       # steps remembered per fill: a long cascade has some thirty
 
@@ -161,7 +162,7 @@ def line_label(line, known=None):
     return 'Local files' if line.startswith(('local:', 'm3u:', 'file:')) else 'Source'
 
 
-STATUSES = ('library', 'new', 'favorites', 'incoming', 'podcast', 'info')
+STATUSES = ('library', 'new', 'favorites', 'incoming', 'podcast', 'info', 'hidden', 'trash')
 
 
 def status_of(option_type, kind):
@@ -172,6 +173,17 @@ def status_of(option_type, kind):
     ot = (option_type or '').strip().lower()
     ot = {'normal': 'library', 'new_mopidy': 'new', '': 'new' if kind == 'music' else 'podcast'}.get(ot, ot)
     return ot if ot in STATUSES else 'other'
+
+
+MOODS = ('calm', 'energetic', 'dark', 'happy')
+
+
+def mood_of(stat, kind):
+    """A track's mood, from its place on the plane when it has no word for it. None:
+    voice, a radio, or music not tagged (`_` = asked, nothing found)."""
+    if kind != 'music' or stat is None:
+        return None
+    return stat.mood if stat.mood in MOODS else mood_from_energy_valence(stat.energy, stat.valence)
 
 
 def source_of(info, in_library, box_name):
@@ -227,7 +239,8 @@ def queue_rows(o2m, now):
     stats = {}
     if uris:
         for s in Track.select(Track.uri, Track.option_type, Track.read_count, Track.last_read_date,
-                              Track.popularity, Track.duration_ms, Track.in_library, Track.name
+                              Track.popularity, Track.duration_ms, Track.in_library, Track.name,
+                              Track.mood, Track.energy, Track.valence
                               ).where(Track.uri << list(set(uris.values()))):
             stats[s.uri] = s
     names, rows = {}, []
@@ -244,6 +257,7 @@ def queue_rows(o2m, now):
             'status': status_of((s.option_type if s else '') or info.get('option_type'), kind),
             'source': source_of(info, s.in_library if s else '', names[uid]), 'box': names[uid],
             'origin': origin_of(info, s.in_library if s else '', uri, kind),
+            'mood': mood_of(s, kind),
             # Days since the last play; None = never played.
             'days': max(0, (now - s.last_read_date).days) if played and s.last_read_date else (0 if played else None),
             'pop': round(s.popularity, 2) if s and s.popularity is not None and kind == 'music' else None,

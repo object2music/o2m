@@ -38,23 +38,29 @@ const QDASH = (() => {
   const GROUPS = {
     status: [['library', 'Library', slot(1)], ['new', 'New', slot(2)], ['favorites', 'Favorites', slot(3)],
              ['incoming', 'Incoming', slot(4)], ['podcast', 'Podcast', slot(5)], ['info', 'News', slot(6)],
-             ['radio', 'Radio', slot(7)], ['other', 'Other', OTHER]],
+             ['radio', 'Radio', slot(7)], ['hidden', 'Hidden', 'var(--qd-hidden)'], ['trash', 'Trash', slot(8)],
+             ['other', 'Other', OTHER]],
     origin: [['playlists', 'Playlists', slot(1)], ['albums', 'Albums & artists', slot(2)],
              ['favorites', 'Favorites', slot(3)], ['tags', 'Tags', slot(4)], ['spoken', 'Spoken', slot(5)],
              ['habits', 'Habits', slot(6)], ['radio', 'Radio', slot(7)], ['discovery', 'Discovery', slot(8)],
              ['other', 'Other', OTHER]],
+    // The order of the Mood dial. The last is an absence, not a mood: voice, radio, and
+    // music no one has tagged yet.
+    mood: [['dark', 'Intense', slot(7)], ['calm', 'Calm', slot(3)], ['happy', 'Happy', slot(4)],
+           ['energetic', 'Energetic', slot(5)], ['none', 'No mood', 'var(--qd-none)']],
     // An ordered scale: one hue, the strongest step for what was never played.
     known: [['never', 'Never played', 'var(--qd-k1)'], ['old', 'Over 3 months ago', 'var(--qd-k2)'],
             ['mid', 'Last 3 months', 'var(--qd-k3)'], ['recent', 'Last 2 weeks', 'var(--qd-k4)']],
     time: [['music', 'Music', slot(1)], ['voice', 'Voice', slot(5)], ['radio', 'Radio', slot(7)]],
   };
   const VIEWS = ['1', 'rows', 'stack', '0'];
-  const ROWS = [['status', 'Status'], ['origin', 'Type'], ['known', 'Played'], ['time', 'Time']];
+  const ROWS = [['status', 'Status'], ['origin', 'Type'], ['mood', 'Mood'], ['known', 'Played'], ['time', 'Time']];
   // Under the title "Played", short: a phone has to hold the four on a line or so.
   const SHORT = { albums: 'Albums', never: 'Never', old: '> 3 months', mid: '< 3 months', recent: '< 2 weeks' };
   // What a narrow legend says before it says nothing (fitKeys).
   const TINY = { library: 'Lib', favorites: 'Fav', incoming: 'Inc', podcast: 'Pod', playlists: 'Lists', albums: 'Alb',
-                 spoken: 'Voice', habits: 'Hab', discovery: 'Disc', old: '> 3 m', mid: '< 3 m', recent: '< 2 w' };
+                 spoken: 'Voice', habits: 'Hab', discovery: 'Disc', hidden: 'Hid', trash: 'Tr',
+                 dark: 'Int', energetic: 'Ener', none: 'None', old: '> 3 m', mid: '< 3 m', recent: '< 2 w' };
   const MAX_SOURCES = 7;
   const POLL_MS = 700;
 
@@ -75,6 +81,7 @@ const QDASH = (() => {
 
   function groupOf(it, lens = state.lens) {
     if (lens === 'status' || lens === 'origin') return it[lens];
+    if (lens === 'mood') return it.mood || 'none';
     if (lens === 'time') return it.kind;
     if (lens === 'known') return it.days == null ? 'never' : it.days > 90 ? 'old' : it.days > 14 ? 'mid' : 'recent';
     return it.source;
@@ -339,8 +346,8 @@ const QDASH = (() => {
   function paintRows() {
     for (const [k, title] of ROWS) {
       const row = root.querySelector(`[data-row="${k}"]`), g = strips[k];
-      // A server older than this page does not say the type: no row, not a false one.
-      row.hidden = k === 'origin' && state.items.length > 0 && !state.items.some(it => it.origin);
+      // A server older than this page does not say the type or the mood: no row, not a false one.
+      row.hidden = (k === 'origin' || k === 'mood') && state.items.length > 0 && !(k in state.items[0]);
       if (row.hidden) continue;
       // A radio has no minutes: Status and Type already count it.
       const groups = grouped(k).filter(x => k !== 'time' || x.key !== 'radio');
@@ -371,7 +378,7 @@ const QDASH = (() => {
     }
   }
   /* One line per legend, always. When the words do not fit, the largest groups get
-     theirs first: a short one each, then the full one where there is room left. */
+     theirs first, Hidden and Trash (always few, and looked for) right after the top two: a short one each, then the full one where there is room left. */
   function fitKeys(keys) {
     const w = keys.clientWidth;
     const fit = w + getComputedStyle(keys).fontFamily;
@@ -383,6 +390,8 @@ const QDASH = (() => {
     if (!over()) return;
     all.forEach(k => { k.em.textContent = ''; });
     all.sort((a, b) => b.el.dataset.n - a.el.dataset.n);
+    const wanted = all.slice(2).filter(k => /^(Hidden|Trash)$/.test(k.el.dataset.word));
+    all.splice(2, all.length, ...wanted, ...all.slice(2).filter(k => !wanted.includes(k)));
     for (const form of ['tiny', 'word']) for (const k of all) {
       const was = k.em.textContent;
       if (form === 'word' && !was) continue;

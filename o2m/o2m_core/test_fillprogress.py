@@ -4,7 +4,7 @@ import threading
 import types
 import unittest
 
-from o2m_core.fillprogress import FillProgress, line_label, origin_of, queue_rows, source_of, status_of
+from o2m_core.fillprogress import FillProgress, line_label, mood_of, origin_of, queue_rows, source_of, status_of
 from o2m_core.o2mmodels import Track
 
 
@@ -87,8 +87,19 @@ class TestNames(unittest.TestCase):
 
     def test_status(self):
         for ot, kind, want in (('normal', 'music', 'library'), ('', 'music', 'new'), (None, 'voice', 'podcast'),
-                               ('info', 'voice', 'info'), ('library', 'radio', 'radio'), ('hidden', 'music', 'other')):
+                               ('info', 'voice', 'info'), ('library', 'radio', 'radio'), ('hidden', 'music', 'hidden'),
+                               ('trash', 'music', 'trash'), ('tv', 'music', 'other')):
             self.assertEqual(status_of(ot, kind), want)
+
+    def test_mood(self):
+        def mood(word, energy=None, valence=None, kind='music'):
+            return mood_of(types.SimpleNamespace(mood=word, energy=energy, valence=valence), kind)
+        self.assertEqual(mood('dark', .9, .9), 'dark')        # the word wins over the place
+        self.assertEqual(mood('_', .8, .2), 'energetic')
+        self.assertEqual(mood(None, .2, .8), 'calm')
+        self.assertIsNone(mood('_'))
+        self.assertIsNone(mood('happy', kind='voice'))
+        self.assertIsNone(mood_of(None, 'music'))
 
     def test_source(self):
         self.assertEqual(source_of({'library_link': 'o2m:history', 'option_type': 'library'}, '', 'Auto'), 'Habits')
@@ -130,7 +141,7 @@ class TestRows(unittest.TestCase):
         db = SqliteDatabase(':memory:')
         with db.bind_ctx([Track]):
             db.create_tables([Track])
-            Track.create(uri='spotify:track:a', option_type='library', read_count=4, popularity=.756,
+            Track.create(uri='spotify:track:a', option_type='library', read_count=4, popularity=.756, mood='happy',
                          last_read_date=now - datetime.timedelta(days=9, hours=3), duration_ms=1000)
             # A row is stamped when it is opened: a date is not a play.
             Track.create(uri='spotify:track:b', option_type='new', read_count=0, last_read_date=now)
@@ -147,6 +158,7 @@ class TestRows(unittest.TestCase):
         self.assertEqual(d['index'], 1)
         self.assertEqual((a['days'], a['pop'], a['ms'], a['source'], a['box']), (9, .76, 1000, 'Favorites', 'Auto'))
         self.assertEqual((b['days'], b['status'], b['ms']), (None, 'new', 2000))
+        self.assertEqual((a['mood'], b['mood'], r['mood']), ('happy', None, None))
         self.assertEqual((r['kind'], r['status'], r['ms']), ('radio', 'radio', 0))
 
 

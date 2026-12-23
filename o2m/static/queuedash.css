@@ -7,7 +7,8 @@
 #queue-dash {
   --qd-1: #338ced; --qd-2: #e76624; --qd-3: #00a888; --qd-4: #d28e05;
   --qd-5: #e24d8b; --qd-6: #0aac23; --qd-7: #9887ef; --qd-8: #eb6263;
-  --qd-other: #8a8a8a;
+  --qd-other: #8a8a8a; --qd-hidden: #a8a8a8;
+  --qd-none: color-mix(in srgb, var(--muted) 32%, transparent);
   --qd-k1: #b6d5f8; --qd-k2: #6aabf1; --qd-k3: #257de0; --qd-k4: #1757ac;
   padding: calc(8px * var(--ui)) calc(14px * var(--ui)) calc(4px * var(--ui));
   color: var(--text); min-width: 0;
@@ -15,7 +16,7 @@
 [data-theme="creme"] #queue-dash, [data-theme="bulletin"] #queue-dash,
 [data-theme="mono"] #queue-dash, [data-theme="overprint"] #queue-dash {
   --qd-1: #257de0; --qd-2: #f47230; --qd-3: #00b894; --qd-4: #f2a600;
-  --qd-5: #ee7fac; --qd-6: #008a17; --qd-7: #6a4ce2; --qd-8: #ec4647;
+  --qd-5: #ee7fac; --qd-6: #008a17; --qd-7: #6a4ce2; --qd-8: #ec4647; --qd-hidden: #8a8a8a;
   --qd-k1: #0e3d7e; --qd-k2: #1b64be; --qd-k3: #338ced; --qd-k4: #6aabf1;
 }
 #queue-dash[hidden], .offline-mode #queue-dash { display: none; }
@@ -93,7 +94,7 @@
 .rows .qd-key { flex: none; cursor: default; }
 .rows .qd-key em { max-width: none; }
 .rows .qd-key em:empty { display: none; }
-/* Joined: the four strips as one block, then the four legends in the same order. */
+/* Joined: the strips as one block, then the legends in the same order. */
 #queue-dash.stack > .qd-rows { gap: 0; }
 .stack .qd-row:not([hidden]) { display: contents; }
 .stack .qd-strip { order: 1; margin-bottom: calc(3px * var(--ui)); }
