@@ -2800,6 +2800,11 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
 - **A fourth form, Titled** (`o2m-dash` = `named`, 2026-12-23): the title before its row and no
   legend, each figure under the first of its own squares (`placeKeys`): the largest groups
   get their name first, a label may slide to make room and then carries a stroke of its colour.
+- **A fifth, One line** (`single`, 2026-12-23): title, squares and figures on ONE line per
+  section, the figure written on its group's first squares, joined (`paintSingle`). Squares
+  keep their size, so what does not fit is COMBINED: one square for several entries, and the
+  groups too small for their figure in one outlined block at the end, named when pointed at.
+  Its figures count what is lit while a group is pointed at.
 - **In the rows, pointing at a group (a tap on a phone, for 8 s) leaves its entries alone lit
   in EVERY row** (`markPick`): what the new ones are, their mood, their share of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and

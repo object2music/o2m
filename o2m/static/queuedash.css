@@ -169,6 +169,35 @@
 .named .qd-key.off i { display: block; position: absolute; left: calc(-5px * var(--ui)); top: calc(3px * var(--ui));
   width: calc(3px * var(--ui)); height: calc(11px * var(--ui)); border-radius: 1px; }
 .named .qd-line { padding-left: var(--qd-title); }
+/* One line per section: the keys lie over the squares, each on its own group, its figure on
+   squares joined into one (paintSingle). */
+.single { --qd-title: calc(56px * var(--ui)); }
+#queue-dash.single > .qd-rows { gap: calc(8px * var(--ui)); }
+.single .qd-row:not([hidden]) { position: relative; padding-left: var(--qd-title); }
+.single .qd-keys { position: absolute; inset: 0 0 0 var(--qd-title); margin: 0; overflow: visible; z-index: 2; pointer-events: none; }
+.single .qd-name { position: absolute; left: calc(-1 * var(--qd-title)); top: 50%; transform: translateY(-50%); min-width: 0;
+  font-weight: 500; color: var(--qd-soft); font-family: var(--font-mono); font-size: calc(10.5px * var(--ui)); letter-spacing: .04em; text-transform: uppercase; }
+.single .qd-key { position: absolute; top: 0; bottom: 0; gap: calc(4px * var(--ui)); padding-left: calc(4px * var(--ui));
+  box-sizing: border-box; cursor: pointer; pointer-events: auto; color: #fff; max-width: none; }
+.single .qd-key i { position: absolute; left: 0; top: 0; height: 100%; border-radius: var(--rad, 2px); }
+.single .qd-key :is(b, em) { position: relative; color: inherit; }
+.single .qd-key em { overflow: visible; }
+/* Black or white, whichever the shade under it carries. */
+@supports (color: oklch(from red l c h)) {
+  .single .qd-key { color: oklch(from var(--c) clamp(.16, (.62 - l) * 1000, 1) 0 0); }
+}
+#queue-dash.single .qd-key:is(.plain, .mix, .a2, .a3, .g3, .g4, .o1, .o2) { color: var(--text); }
+#queue-dash.single .qd-key.g2 { color: #111; }
+#queue-dash.single .qd-key.g1 { color: var(--sheet-bg, var(--bg)); }
+#queue-dash .mix { --c: transparent; --e: color-mix(in srgb, var(--text) 55%, transparent); }
+.single .qd-strip .qd-dot::before { box-sizing: border-box; }
+.single .qd-strip :is(.mix, .a3, .o1, .o2)::before, .single .qd-key:is(.mix, .a3, .o1, .o2) i { border: var(--edge, 1px) var(--es, solid) var(--e); }
+.single .qd-strip .qd-dot.under::before { opacity: 0; transition: none; }
+/* A frame would cross the figure: the entry playing is underlined. */
+.single .qd-strip .qd-dot.now::after { inset: auto var(--gap) calc(-3px * var(--ui)) 0; height: calc(2px * var(--ui));
+  border: 0; border-radius: 1px; background: var(--text); }
+#queue-dash.single .qd-key { opacity: 1; }
+.single .qd-line { padding-left: var(--qd-title); }
 .rows .qd-strip .qd-dot.dim::before { opacity: .16; }
 .rows .qd-key { transition: opacity .2s; }
 .rows .qd-rows:has(.picked) .qd-key:not(.picked) { opacity: .55; }
@@ -193,6 +222,8 @@
 @media (max-width: 699px) {
   .qd-keys { gap: calc(6px * var(--ui)); }
   .rows .qd-key { gap: calc(3px * var(--ui)); }
+  .single { --qd-title: calc(48px * var(--ui)); }
+  .single .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
   .named { --qd-title: calc(48px * var(--ui)); }
   .named .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
   .qd-detail { min-height: calc(54px * var(--ui)); }

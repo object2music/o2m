@@ -20,7 +20,8 @@
    line (fitKeys): words shorten, then the smallest groups keep only colour and
    figure; pointing at one, or tapping it, says it in full on the line of words.
    `named` has no legend: the row's title stands before it and each figure under its own
-   squares (placeKeys). In the three, pointing at a group leaves its entries alone lit in
+   squares (placeKeys). `single` holds a section on ONE line: title, squares, and each
+   figure written on its own squares; what does not fit is combined (paintSingle). In all, pointing at a group leaves its entries alone lit in
    EVERY row (markPick): what the new ones are, where they come from, how long they last.
 
    It asks only while it can be SEEN (IntersectionObserver): a phone shows one
@@ -31,7 +32,7 @@
    and slots are listed in that order. The rows have a scale of their own, one hue
    each (shades), or by `o2m-dash-colours` one hue for all (heat), or the theme's
    two inks (INK). `o2m-dash`, per device: 1 the dots, rows, stack,
-   named, 0 hidden.
+   named, single, 0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
    read at call time. */
@@ -60,7 +61,7 @@ const QDASH = (() => {
             ['mid', 'Last 3 months', 'var(--qd-k3)'], ['recent', 'Last 2 weeks', 'var(--qd-k4)']],
     time: [['music', 'Music', slot(1)], ['voice', 'Voice', slot(5)], ['radio', 'Radio', slot(7)]],
   };
-  const VIEWS = ['1', 'rows', 'stack', 'named', '0'];
+  const VIEWS = ['1', 'rows', 'stack', 'named', 'single', '0'];
   const ROWS = [['status', 'Status'], ['origin', 'Type'], ['mood', 'Mood'], ['known', 'Played'], ['time', 'Time']];
   /* A row is ONE hue, from strong to faint in the order of its groups: the hue says
      which row, the shade which group. The three stops (--r1 to --r3) are in
@@ -226,11 +227,16 @@ const QDASH = (() => {
     root.classList.toggle('rows', inRows());
     root.classList.toggle('stack', state.view === 'stack');
     root.classList.toggle('named', state.view === 'named');
+    root.classList.toggle('single', state.view === 'single');
     root.classList.toggle('ink', state.colours === 'ink');
     root.classList.toggle('heat', state.colours === 'heat');
   }
   function setView(v) {
+    const was = state.view;
     state.view = VIEWS.includes(v) ? v : '1';
+    // One line keys its squares by place, the other rows by entry: start clean between them.
+    if (root && (was === 'single') !== (state.view === 'single'))
+      for (const g of Object.values(strips)) { g.box.textContent = ''; g.els.clear(); g.order = []; g.parts = null; }
     try { localStorage.setItem(KEY, state.view); } catch (e) {}
     apply();
     paint();
@@ -289,7 +295,7 @@ const QDASH = (() => {
 
   /* ── Paint ─────────────────────────────────────────────────────────────── */
 
-  const inRows = () => ['rows', 'stack', 'named'].includes(state.view);
+  const inRows = () => ['rows', 'stack', 'named', 'single'].includes(state.view);
   const filling = () => !!(state.fill && state.fill.busy);
   /* Places the running fill was asked for and has not filled yet. */
   const missing = () => filling() ? Math.max(0, Math.min(120, state.fill.target - state.fill.kept)) : 0;
@@ -355,7 +361,7 @@ const QDASH = (() => {
     const fresh = box.querySelectorAll('.entering');
     if (fresh.length) { box.offsetWidth; fresh.forEach(el => el.classList.remove('entering')); }
   }
-  const layout = () => inRows() ? layoutRows() : layoutDots();
+  const layout = () => state.view === 'single' ? paintSingle() : inRows() ? layoutRows() : layoutDots();
   /* A grid laid out by transform, so a dot that changes place TRAVELS there. The
      cell shrinks as the queue grows: about four rows, never under 9px. */
   function layoutDots() {
@@ -384,29 +390,36 @@ const QDASH = (() => {
 
   /* `n` equal slices shared between groups by their minutes: largest remainder,
      and a group that has any keeps one. */
-  function slices(groups, n) {
-    const parts = groups.map(g => ({ g, ms: sumMs(g.items) })).filter(p => p.ms > 0);
-    const all = parts.reduce((s, p) => s + p.ms, 0);
-    for (const p of parts) { p.exact = n * p.ms / all; p.n = Math.max(1, Math.floor(p.exact)); }
+  const slices = (groups, n) => shareOut(groups.map(g => ({ g, size: sumMs(g.items) })).filter(p => p.size > 0), n);
+  function shareOut(parts, n) {
+    const all = parts.reduce((s, p) => s + p.size, 0);
+    for (const p of parts) { p.min ||= 1; p.exact = n * p.size / all; p.n = Math.max(p.min, Math.floor(p.exact)); }
     for (let left = n - parts.reduce((s, p) => s + p.n, 0); left && parts.length; left -= Math.sign(left)) {
       const by = (p) => p.exact - p.n;
-      const pick = parts.filter(p => left > 0 || p.n > 1).sort((a, b) => left > 0 ? by(b) - by(a) : by(a) - by(b))[0];
+      const pick = parts.filter(p => left > 0 || p.n > p.min).sort((a, b) => left > 0 ? by(b) - by(a) : by(a) - by(b))[0];
       if (!pick) break;
       pick.n += Math.sign(left);
     }
     return parts;
   }
+  /* The groups of one row, coloured; null when the row has no place here. */
+  function rowGroups(k) {
+    const row = root.querySelector(`[data-row="${k}"]`);
+    // A server older than this page does not say the type or the mood: no row, not a false one.
+    row.hidden = (k === 'origin' || k === 'mood') && state.items.length > 0 && !(k in state.items[0]);
+    const of = k === 'mood' ? state.items.filter(it => it.kind === 'music') : state.items;
+    if (state.items.length && !of.length && !missing()) row.hidden = true;     // no music: no moods
+    if (row.hidden) return null;
+    // A radio has no minutes: Status and Type already count it.
+    const groups = shades(grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio'));
+    if (state.colours === 'ink') groups.forEach(x => { x.look = INK[k][x.key] || 'g4'; });
+    return { row, of, groups };
+  }
   function paintRows() {
+    if (state.view === 'single') { paintSingle(); return; }
     for (const [k, title] of ROWS) {
-      const row = root.querySelector(`[data-row="${k}"]`), g = strips[k];
-      // A server older than this page does not say the type or the mood: no row, not a false one.
-      row.hidden = (k === 'origin' || k === 'mood') && state.items.length > 0 && !(k in state.items[0]);
-      const of = k === 'mood' ? state.items.filter(it => it.kind === 'music') : state.items;
-      if (state.items.length && !of.length && !missing()) row.hidden = true;     // no music: no moods
-      if (row.hidden) continue;
-      // A radio has no minutes: Status and Type already count it.
-      const groups = shades(grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio'));
-      if (state.colours === 'ink') groups.forEach(x => { x.look = INK[k][x.key] || 'g4'; });
+      const g = strips[k], { row, groups } = rowGroups(k) || {};
+      if (!row) continue;
       const parts = k === 'time' ? slices(groups, state.items.length) : groups.map(x => ({ g: x, n: x.items.length }));
       if (k === 'time') paintSlices(g, parts); else paintDots(g, groups);
       g.parts = parts;
@@ -547,19 +560,131 @@ const QDASH = (() => {
       }
     }
   }
+  /* `single`: one line per section and nothing else — the title, the squares, and each
+     figure written on the first squares of its group, joined to carry it. The squares keep
+     their size, so what does not fit is COMBINED: a square stands for several entries, and
+     the groups too small to hold their own figure share one outlined block at the end,
+     whose content is said when it is pointed at. One such group alone is widened instead:
+     there is nothing to combine it with. Hence widths are shares, to the nearest square. */
+  const ruler = document.createElement('canvas').getContext('2d');
+  function paintSingle() {
+    const w = strips.status.box.clientWidth, css = getComputedStyle(strips.status.box.parentNode.firstElementChild);
+    if (!w) return;
+    const ui = parseFloat(css.getPropertyValue('--ui')) || 1, gap = 2, rings = missing(), pad = 7 * ui;
+    const wide = (txt, weight) => { ruler.font = `${weight} ${css.fontSize} ${css.fontFamily}`; return ruler.measureText(txt).width; };
+    const most = Math.max(1, Math.floor((w + gap) / (20 * ui)));
+    const height = Math.round(Math.min((w + gap) / Math.min(most, state.items.length + rings || 1), 22 * ui)) - gap;
+    root.style.setProperty('--gap', gap + 'px');
+    root.style.setProperty('--rad', (3 * ui).toFixed(1) + 'px');
+    root.style.setProperty('--edge', '1.5px');
+    const playing = state.index != null ? state.items[state.index] : null;
+    for (const [k, title] of ROWS) {
+      const g = strips[k], { row, of, groups } = rowGroups(k) || {};
+      if (!row) { g.parts = null; continue; }
+      const size = (x) => k === 'time' ? sumMs(x.items) : x.items.length;
+      const val = (x) => k === 'time' ? dur(size(x)) : String(size(x));
+      const n = of.length + rings, cols = Math.min(most, Math.max(1, n)), cw = (w + gap) / cols;
+      const ringCols = rings ? Math.min(cols, Math.max(1, Math.round(cols * rings / n))) : 0;
+      const room = groups.length ? Math.max(1, cols - ringCols) : 0;
+      const holds = (px) => Math.ceil((px + pad + gap) / cw);
+      const all = groups.reduce((s, x) => s + size(x), 0) || 1;
+      let parts = groups.filter(x => size(x) > 0).map(x => ({ g: x, size: size(x), min: holds(wide(val(x), 700)) }));
+      const small = parts.filter(p => room * p.size / all < .6 * p.min);
+      let mixed = small.length > 1 ? small : [];
+      const block = () => {
+        const x = { key: '+', look: 'mix', of: mixed.map(p => p.g), items: mixed.flatMap(p => p.g.items) };
+        return { g: x, size: size(x), min: holds(wide(val(x), 700)) };
+      };
+      const kept = () => parts.filter(p => !mixed.includes(p));
+      const need = () => kept().reduce((s, p) => s + p.min, mixed.length ? block().min : 0);
+      while (kept().length && (mixed.length === 1 || (need() > room && parts.length > 1)))
+        mixed = [...mixed, kept().sort((a, b) => a.size - b.size)[0]];
+      if (mixed.length) { mixed = parts.filter(p => mixed.includes(p)); parts = [...kept(), block()]; }
+      if (parts.length === 1) parts[0].min = 1;
+      g.parts = shareOut(parts, room);
+
+      const flat = g.parts.flatMap(p => Array.from({ length: p.n }, (_, j) => ({ p, j })));
+      const at = (c) => Math.round(c * cw), want = flat.length + ringCols;
+      g.order = [];
+      for (let i = 0, had = g.els.size; i < Math.max(want, had); i++) {
+        let el = g.els.get(i);
+        if (i >= want) { el.remove(); g.els.delete(i); continue; }
+        if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
+        const c = flat[i], x = c?.p.g, len = x?.items.length;
+        el.className = c ? 'qd-dot ' + (x.look || '') : 'qd-ring';
+        if (c && !x.look) el.style.setProperty('--c', x.color); else el.style.removeProperty('--c');
+        if (c && k !== 'time' && playing) {
+          const from = Math.floor(c.j * len / c.p.n), to = Math.max(from + 1, Math.floor((c.j + 1) * len / c.p.n));
+          // A widened group has more squares than entries: mark the first only.
+          el.classList.toggle('now', x.items.slice(from, to).includes(playing)
+            && !(c.j && Math.floor((c.j - 1) * len / c.p.n) === from));
+        }
+        el.style.width = at(i + 1) - at(i) + 'px';
+        el.style.height = height + gap + 'px';
+        el.style.transform = `translate(${at(i)}px, 0)`;
+        g.order.push({ el, it: null });
+      }
+      Object.assign(g, { cols, lines: 1, cw, ch: height + gap });
+      g.box.style.height = height + 'px';
+      g.box.classList.remove('one');
+
+      const word = (x) => x.of ? x.of.map(o => TINY[o.key] || SHORT[o.key] || o.label).join('+') : SHORT[x.key] || x.label;
+      const share = (x) => Math.round(100 * size(x) / all) + '%';
+      const say = (x) => `${title}: ` + (x.of ? x.of.map(o => `${o.label} ${val(o)}`).join(' · ')
+        : `${x.label} · ${val(x)} · ${share(x)}${k !== 'time' && sumMs(x.items) ? ' · ' + dur(sumMs(x.items)) : ''}`);
+      let from = 0;
+      const html = `<span class="qd-name">${title}</span>` + g.parts.map(({ g: x, n: m }) => {
+        const left = at(from), px = at(from + m) - left;
+        from += m;
+        return `<span class="qd-key ${x.look || ''}${x.key === 'none' ? ' plain' : ''}" data-key="${esc(x.key)}" data-word="${esc(word(x))}" data-tiny="${esc(x.of ? 'more' : TINY[x.key] || '')}" data-say="${esc(say(x))}"`
+          + ` style="left:${left}px;width:${px}px${x.look ? '' : `;--c:${x.color}`}"><i></i><b></b><em></em></span>`;
+      }).join('');
+      const keys = row.firstElementChild;
+      if (keys._html !== html) { keys._html = html; keys._w = 0; keys.innerHTML = html; }
+      g.write = (lit) => {
+        let i = 0;
+        const els = [...keys.querySelectorAll('.qd-key')];
+        g.parts.forEach(({ g: x, n: m }, r) => {
+          const some = lit ? { items: x.items.filter(it => lit.has(it.tlid)) } : x, on = !lit ? m : litOf(some, x, size, m);
+          const num = on ? val(some) : '', el = els[r];
+          let txt = '', cells = holds(wide(num, 700));
+          if (on && cells > on && on < m) cells = 0;               // no room on what stays lit
+          else if (on) for (const f of [el.dataset.word, el.dataset.tiny]) {
+            const c = f ? holds(wide(num, 700) + 4 * ui + wide(f, 400)) : Infinity;
+            if (c <= on) { txt = f; cells = c; break; }
+          }
+          cells = on ? Math.min(cells, on) : 0;
+          el.children[1].textContent = cells ? num : '';
+          el.children[2].textContent = cells ? txt : '';
+          el.firstElementChild.style.width = cells ? at(i + cells) - at(i) - gap + 'px' : 0;
+          for (let j = 0; j < m; j++, i++) {
+            g.order[i].el.classList.toggle('under', j < cells);
+            g.order[i].el.classList.toggle('dim', j >= on);
+          }
+        });
+      };
+    }
+    markPick();
+  }
+  /* How many of a group's `n` squares stay lit for the entries `some` of it. */
+  function litOf(some, x, size, n) {
+    const v = size(some);
+    return v ? Math.max(1, Math.round(n * v / size(x))) : 0;
+  }
   /* The entries of the group pointed at stay lit in every row, the others fade. Under
-     Time, where a square is no entry, each group lights its share of their minutes. */
+     Time, where a square is no entry, each group lights its share of their minutes. On
+     one line every row does so, and its figures count what is lit. */
   function markPick() {
     const p = state.pick, group = p && strips[p.row].parts?.find(x => x.g.key === p.key)?.g;
     const lit = group && new Set(group.items.map(it => it.tlid));
     root.querySelectorAll('.qd-key').forEach(el => el.classList.toggle('picked',
       !!group && el.dataset.key === p.key && el.closest('.qd-row').dataset.row === p.row));
     for (const [k, g] of Object.entries(strips)) {
+      if (state.view === 'single') { if (g.parts) g.write(lit); continue; }
       if (k !== 'time') { g.order.forEach(({ el, it }) => el.classList.toggle('dim', !!lit && !!it && !lit.has(it.tlid))); continue; }
       let i = 0;
       for (const { g: x, n } of g.parts || []) {
-        const ms = lit ? sumMs(x.items.filter(it => lit.has(it.tlid))) : 0;
-        const on = !lit ? n : ms ? Math.max(1, Math.round(n * ms / sumMs(x.items))) : 0;
+        const on = !lit ? n : litOf({ items: x.items.filter(it => lit.has(it.tlid)) }, x, y => sumMs(y.items), n);
         for (let j = 0; j < n; j++) g.order[i++]?.el.classList.toggle('dim', j >= on);
       }
     }
@@ -631,7 +756,9 @@ const QDASH = (() => {
     } else if (!state.items.length) {
       txt = 'The queue is empty';
     } else if (inRows()) {
+      const per = state.view === 'single' && strips.status.cols ? state.items.length / strips.status.cols : 1;
       txt = `${state.items.length} in the queue · ${dur(sumMs(upcoming()))} to come`
+        + (per > 1.2 ? ` · a square is about ${+per.toFixed(per < 3 ? 1 : 0)}` : '')
         + (f && f.examined ? ` · chosen from ${f.examined.toLocaleString('en')}` : '');
     } else if (state.lens === 'known') {
       const p = state.items.filter(x => x.pop != null);

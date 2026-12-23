@@ -59,6 +59,11 @@ function stDashArt(view) {
     for (let i = 0; i < 7; i++) sq(26 + i * 10, y, 8, shade[Math.min(8, i + r)]);
     [0, 4 - r, 7 - r].forEach(i => i < 7 && px.push(`<rect x="${26 + i * 10}" y="${y + 10}" width="6" height="2" opacity=".5"/>`));
   }
+  if (view === 'single') for (let r = 0; r < 3; r++) {
+    const y = 9 + r * 14, wide = [28, 18, 38][r];
+    px.push(`<rect x="6" y="${y + 3}" width="14" height="3"/><rect x="26" y="${y}" width="${wide}" height="8" rx="1"/>`);
+    for (let i = wide / 10 + .2; i < 7; i++) sq(26 + i * 10, y, 8, shade[Math.min(8, Math.floor(i) + 2)]);
+  }
   if (view === '0') px.push('<path d="M34 41 66 13" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".5"/>');
   return `<span class="st-art st-px"><svg viewBox="0 0 100 54" fill="currentColor" aria-hidden="true">${px.join('')}</svg></span>`;
 }
@@ -125,9 +130,9 @@ function stLook() {
         + ['original', ...MARK_PALETTES].map(k => stTile('mark', k, mark === k, pretty(k), disc(MARK_SWATCH[k]))).join(''), 'st-discs')) : '')
 
     + stBlock('Queue dashboard', 'What the queue is made of, at the head of the Mood section, and what a fill is doing while it runs.', '',
-      stTiles('Queue dashboard', [['1', 'Dots'], ['rows', 'Rows'], ['stack', 'Joined'], ['named', 'Titled'], ['0', 'Hidden']]
+      stTiles('Queue dashboard', [['1', 'Dots'], ['rows', 'Rows'], ['stack', 'Joined'], ['named', 'Titled'], ['single', 'One line'], ['0', 'Hidden']]
         .map(([k, l]) => stTile('dash', k, view === k, l, stDashArt(k))).join(''))
-      + (['rows', 'stack', 'named'].includes(view) ? `<h4 class="st-h4">Colours of the rows</h4>`
+      + (['rows', 'stack', 'named', 'single'].includes(view) ? `<h4 class="st-h4">Colours of the rows</h4>`
         + stTiles('Colours of the rows', [['hues', 'One each', ''], ['heat', 'One for all', ''],
             ['ink', 'Accent and grey', 'Accent: new to you. Grey: what you know.']]
           .map(([k, l, s]) => stTile('dashcol', k, colours === k, l, stPaletteArt(k), s)).join('')) : ''))
