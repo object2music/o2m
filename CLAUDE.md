@@ -2792,8 +2792,9 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   width, so shares compare from row to row; the entry playing or hovered is marked in
   each. **Type** is `origin_of`: the kind of source (playlists, albums & artists, tags,
   habits, discovery…), a long queue having some twenty source NAMES. A server that does not
-  answer it gets no such row. **Mood** is the track's word, else its quadrant (`mood_of`);
-  voice, radio and untagged music are `No mood`, drawn faint. `stack` is the same rows joined, legends underneath. **A legend is
+  answer it gets no such row. **Mood** is the track's word, else its quadrant (`mood_of`),
+  and the one row that counts the MUSIC alone: over the whole queue it was mostly the
+  absence of a mood. Untagged music is `No mood`, drawn faint; no music, no row. `stack` is the same rows joined, legends underneath. **A legend is
   one line, always** (`fitKeys`): words shorten, then the smallest groups lose theirs (Hidden
   and Trash after the others), never their figure. Under Time a square is a slice of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and
@@ -2811,6 +2812,11 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   the row is opened (66,800 rows here have one and no play).
 - **Colours** are one slot per entity, in the order checked for colour blindness on the
   themes' four grounds; the legend says every figure in words, four light slots being under 3:1.
+  **The rows have one hue each instead**, from strong to faint in the order of their
+  groups (`shade`, `--r1` to `--r3`): the hue says which row, the shade which group. The
+  hues are the theme's (Mono, Overprint and Invert have two inks, so accent and ink take
+  turns; Invert's follows the track). A group keeps its shade whatever its neighbours. Nine
+  shades sit about 0.06 of lightness apart, so a wider gap marks where a group starts.
 
 ## Track rows: one renderer, one gesture set
 

@@ -86,6 +86,39 @@
 .qd-rows, #queue-dash.rows > :not(.qd-rows, .qd-line) { display: none; }
 #queue-dash.rows > .qd-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(9px * var(--ui)); }
 .qd-row[hidden] { display: none; }
+/* One hue per row, three stops from strong to faint (queuedash.js shades the groups
+   between them). The hues are the theme's: dark, its orange, amber and sand with the
+   pink and violet of the set; Bulletin, that set and the amber of the logo. The Mood row wears
+   the colour of the Mood dial there, Played that of Discovery. The stops share their
+   lightness, 0.875 / 0.64 / 0.405 on dark grounds and 0.335 / 0.58 / 0.83 on light ones,
+   so that nine shades stay an even step apart and the last recedes into the ground. */
+.qd-row[data-row="status"] { --r1: #ffcd81; --r2: #b97f04; --r3: #634200; }
+.qd-row[data-row="origin"] { --r1: #fec3d8; --r2: #e14c90; --r3: #87004c; }
+.qd-row[data-row="mood"]   { --r1: #fec8b5; --r2: #ea5303; --r3: #7f2800; }
+.qd-row[data-row="known"]  { --r1: #ddd5c6; --r2: #938b7d; --r3: #4f483c; }
+.qd-row[data-row="time"]   { --r1: #d4cffe; --r2: #8b84ba; --r3: #494171; }
+:is([data-theme="creme"], [data-theme="bulletin"]) .qd-row[data-row="status"] { --r1: #670039; --r2: #cd377f; --r3: #feabca; }
+:is([data-theme="creme"], [data-theme="bulletin"]) .qd-row[data-row="origin"] { --r1: #343b00; --r2: #768403; --r3: #c0d51e; }
+:is([data-theme="creme"], [data-theme="bulletin"]) .qd-row[data-row="mood"]   { --r1: #671200; --r2: #d3401c; --r3: #ffb19e; }
+:is([data-theme="creme"], [data-theme="bulletin"]) .qd-row[data-row="known"]  { --r1: #342771; --r2: #766ebf; --r3: #c2bfff; }
+:is([data-theme="creme"], [data-theme="bulletin"]) .qd-row[data-row="time"]   { --r1: #4b3100; --r2: #a36f03; --r3: #ffb83f; }
+/* Two inks and no more in these three: the accent and the ink take turns. */
+:is([data-theme="mono"], [data-theme="overprint"]) .qd-row:nth-child(even) { --r1: #373737; --r2: #7b7b7b; --r3: #c7c7c7; }
+[data-theme="mono"] .qd-row:nth-child(odd) { --r1: #671100; --r2: #db3201; --r3: #feb19f; }
+[data-theme="overprint"] .qd-row:nth-child(odd) { --r1: #611d00; --r2: #cf4802; --r3: #ffb297; }
+[data-theme="invert"] .qd-row:nth-child(even) { --r1: #d6d6d6; --r2: #8c8c8c; --r3: #494949; }
+[data-theme="invert"] .qd-row:nth-child(odd) {
+  --r1: color-mix(in oklab, var(--hero-accent) 40%, #fff); --r2: var(--hero-accent);
+  --r3: color-mix(in oklab, var(--hero-accent) 45%, #000);
+}
+/* Invert's accent changes with the track, from blue to yellow: held to the same lightness. */
+@supports (color: oklch(from red .5 c h)) {
+  [data-theme="invert"] .qd-row:nth-child(odd) {
+    --r1: oklch(from var(--hero-accent) .875 calc(c * .36) h);
+    --r2: oklch(from var(--hero-accent) .64 calc(c * .85) h);
+    --r3: oklch(from var(--hero-accent) .405 calc(c * .55) h);
+  }
+}
 .qd-keys {
   display: flex; gap: calc(8px * var(--ui)); white-space: nowrap; overflow: hidden; min-width: 0;
   font-size: var(--t-label); line-height: calc(16px * var(--ui)); margin-bottom: calc(4px * var(--ui));
@@ -106,6 +139,8 @@
 .qd-strip { position: relative; cursor: pointer; }
 .qd-row[data-row="time"] .qd-strip { cursor: default; }
 .qd-strip .qd-dot::before, .qd-strip .qd-ring::before { inset: 0 1px 1px 0; border-radius: 1px; }
+/* Neighbouring shades are close: a wider gap says where a group starts. */
+.qd-strip.one .qd-dot.cut::before { left: 1px; }
 /* A share of the queue is one colour: what is behind is not dimmed here. */
 .qd-strip .qd-dot.past::before { opacity: 1; }
 .qd-strip .qd-dot.now, .qd-strip .qd-dot.hot { z-index: 1; }

@@ -14,6 +14,7 @@
    one under the other instead of behind tabs, each row being the WHOLE queue, so
    that widths compare from one row to the next. One square per entry, sorted by the
    row's own groups; the entry playing, or under the pointer, is marked in every row.
+   Mood is the one row that is not the whole queue: it counts the music alone.
    Under Time a square is an equal slice of the minutes, not an entry. `stack` is the
    same rows joined, their legends together underneath. A legend never takes a second
    line (fitKeys): words shorten, then the smallest groups keep only colour and
@@ -24,7 +25,8 @@
 
    Colours: the categorical palette of queuedash.css, one slot per entity and
    never per rank, in the order it was checked for colour blindness — so statuses
-   and slots are listed in that order. `o2m-dash`, per device: 1 the dots, rows, stack,
+   and slots are listed in that order. The rows have a scale of their own, one hue
+   each (shade). `o2m-dash`, per device: 1 the dots, rows, stack,
    0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
@@ -44,8 +46,8 @@ const QDASH = (() => {
              ['favorites', 'Favorites', slot(3)], ['tags', 'Tags', slot(4)], ['spoken', 'Spoken', slot(5)],
              ['habits', 'Habits', slot(6)], ['radio', 'Radio', slot(7)], ['discovery', 'Discovery', slot(8)],
              ['other', 'Other', OTHER]],
-    // The order of the Mood dial. The last is an absence, not a mood: voice, radio, and
-    // music no one has tagged yet.
+    // The order of the Mood dial. The last is an absence, not a mood: music no one has
+    // tagged yet. Voice and radio are not in this row at all.
     mood: [['dark', 'Intense', slot(7)], ['calm', 'Calm', slot(3)], ['happy', 'Happy', slot(4)],
            ['energetic', 'Energetic', slot(5)], ['none', 'No mood', 'var(--qd-none)']],
     // An ordered scale: one hue, the strongest step for what was never played.
@@ -55,6 +57,22 @@ const QDASH = (() => {
   };
   const VIEWS = ['1', 'rows', 'stack', '0'];
   const ROWS = [['status', 'Status'], ['origin', 'Type'], ['mood', 'Mood'], ['known', 'Played'], ['time', 'Time']];
+  /* A row is ONE hue, from strong to faint in the order of its groups: the hue says
+     which row, the shade which group. The three stops (--r1 to --r3) are the theme's
+     own, in queuedash.css. A group keeps its shade whether or not its neighbours are
+     there, so nothing is repainted as a queue fills. */
+  const SHADES = {};
+  for (const [k] of ROWS) {
+    const keys = GROUPS[k].map(g => g[0]).filter(x => x !== 'other' && x !== 'none');
+    keys.forEach((x, i) => { (SHADES[k] ||= {})[x] = i / Math.max(1, keys.length - 1); });
+  }
+  SHADES.time = { music: .2, voice: .75 };       // two groups: neither end of the scale
+  function shade(row, g) {
+    const t = SHADES[row][g.key];
+    if (t == null) return g.key === 'none' ? g.color : 'var(--r3)';
+    const [a, b, u] = t < .5 ? [1, 2, t * 2] : [2, 3, t * 2 - 1];
+    return `color-mix(in oklab, var(--r${b}) ${Math.round(100 * u)}%, var(--r${a}))`;
+  }
   // Under the title "Played", short: a phone has to hold the four on a line or so.
   const SHORT = { albums: 'Albums', never: 'Never', old: '> 3 months', mid: '< 3 months', recent: '< 2 weeks' };
   // What a narrow legend says before it says nothing (fitKeys).
@@ -104,11 +122,11 @@ const QDASH = (() => {
     return out;
   }
   /* The groups of the current reading, with their entries, empty ones left out. */
-  function grouped(lens = state.lens) {
+  function grouped(lens = state.lens, items = state.items) {
     const defs = lens === 'source' ? sourceGroups() : GROUPS[lens];
     const known = new Set(defs.map(d => d[0])), last = defs[defs.length - 1][0];
     const by = new Map(defs.map(d => [d[0], []]));
-    for (const it of state.items) { const g = groupOf(it, lens); by.get(known.has(g) ? g : last).push(it); }
+    for (const it of items) { const g = groupOf(it, lens); by.get(known.has(g) ? g : last).push(it); }
     return defs.map(([key, label, color]) => ({ key, label, color, items: by.get(key) })).filter(g => g.items.length);
   }
   const sumMs = (l) => l.reduce((n, it) => n + it.ms, 0);
@@ -287,6 +305,7 @@ const QDASH = (() => {
       el.style.setProperty('--c', g.color);
       el.classList.toggle('past', past.has(it.tlid));
       el.classList.toggle('now', it.tlid === curTlid);
+      el.classList.toggle('cut', it === g.items[0] && g !== groups[0]);
       seen.add(it.tlid);
       order.push({ el, it });
     }
@@ -348,9 +367,12 @@ const QDASH = (() => {
       const row = root.querySelector(`[data-row="${k}"]`), g = strips[k];
       // A server older than this page does not say the type or the mood: no row, not a false one.
       row.hidden = (k === 'origin' || k === 'mood') && state.items.length > 0 && !(k in state.items[0]);
+      const of = k === 'mood' ? state.items.filter(it => it.kind === 'music') : state.items;
+      if (state.items.length && !of.length && !missing()) row.hidden = true;     // no music: no moods
       if (row.hidden) continue;
       // A radio has no minutes: Status and Type already count it.
-      const groups = grouped(k).filter(x => k !== 'time' || x.key !== 'radio');
+      const groups = grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio')
+        .map(x => ({ ...x, color: shade(k, x) }));
       if (k === 'time') paintSlices(g, slices(groups, state.items.length));
       else paintDots(g, groups);
       const val = (x) => k === 'time' ? dur(sumMs(x.items)) : x.items.length;
@@ -372,7 +394,7 @@ const QDASH = (() => {
       let el = g.els.get(i);
       if (i >= want) { el.remove(); g.els.delete(i); continue; }
       if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
-      el.className = flat[i] ? 'qd-dot' : 'qd-ring';
+      el.className = flat[i] ? 'qd-dot' + (i && flat[i] !== flat[i - 1] ? ' cut' : '') : 'qd-ring';
       if (flat[i]) el.style.setProperty('--c', flat[i].color);
       g.order.push({ el, it: null });
     }
@@ -401,22 +423,26 @@ const QDASH = (() => {
   }
   /* Every row spans the full width, whatever the queue holds: one line of squares
      while they stay legible, else two or three, filled column by column so that a
-     group's width is still its share. Few entries make them wider than high. */
+     group's width is still its share. Few entries make them wider than high. Mood,
+     which has fewer than the others, takes the same height in lines of its own. */
   function layoutRows() {
     const w = $('.qd-rows').clientWidth, ui = parseFloat(getComputedStyle(root).getPropertyValue('--ui')) || 1;
     if (!w) return;
     root.querySelectorAll('.qd-keys').forEach(fitKeys);
     const n = Math.max(...Object.values(strips).map(g => g.order.length), 1);
     const lines = Math.max(1, Math.ceil(n * 4.6 * ui / w)), cols = Math.ceil(n / lines);
-    const cw = w / cols, ch = Math.round(Math.max(Math.min(cw, 14 * ui), lines === 1 ? 9 * ui : 0));
-    for (const g of Object.values(strips)) {
-      Object.assign(g, { cols, lines, cw, ch });
-      g.box.style.height = lines * ch + 'px';
+    const height = lines * Math.round(Math.max(Math.min(w / cols, 14 * ui), lines === 1 ? 9 * ui : 0));
+    for (const [k, g] of Object.entries(strips)) {
+      const m = g.order.length || 1, own = k === 'mood' ? Math.max(1, Math.ceil(m * 4.6 * ui / w)) : lines;
+      const across = k === 'mood' ? Math.ceil(m / own) : cols, cw = w / across, ch = height / own;
+      Object.assign(g, { cols: across, lines: own, cw, ch });
+      g.box.style.height = height + 'px';
+      g.box.classList.toggle('one', own === 1);
       g.order.forEach(({ el }, i) => {
-        const c = Math.floor(i / lines), x = Math.round(c * cw);
+        const c = Math.floor(i / own), x = Math.round(c * cw), y = Math.round((i % own) * ch);
         el.style.width = Math.round((c + 1) * cw) - x + 'px';
-        el.style.height = ch + 'px';
-        el.style.transform = `translate(${x}px, ${(i % lines) * ch}px)`;
+        el.style.height = Math.round((i % own + 1) * ch) - y + 'px';
+        el.style.transform = `translate(${x}px, ${y}px)`;
       });
       settle(g.box);
     }
