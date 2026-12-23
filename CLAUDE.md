@@ -2818,6 +2818,15 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   Mono, Overprint and Invert. Strong to faint in the order of the groups, spread over the
   groups PRESENT (`shades`): fixed per group, library, new and favorites were one colour.
 
+- **The rows have a second palette, the theme's two inks** (Settings → Queue dashboard,
+  `o2m-dash-colours` = `ink`, per device, off by default): the accent is what is new to you
+  (New, Discovery, Never played), grey what you know, a border what is set aside or missing.
+  A group always looks the same there (`INK`). Drawn over the ground with transparency,
+  Bulletin2's being a picture; `--qd-a` is the accent, except where the theme's own is its
+  ink (Mono, Bulletin2).
+- **A row is made of real squares** (`layoutRows`), rounded, spaced by about a tenth of
+  their side: under 9px they take a second line rather than shrink, up to 31px a row.
+
 ## Track rows: one renderer, one gesture set
 
 Every list of tracks in `mood.html` is the same row, `trackRowInnerHTML`, drawn

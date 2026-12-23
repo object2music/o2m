@@ -26,7 +26,7 @@
    Colours: the categorical palette of queuedash.css, one slot per entity and
    never per rank, in the order it was checked for colour blindness — so statuses
    and slots are listed in that order. The rows have a scale of their own, one hue
-   each (shades). `o2m-dash`, per device: 1 the dots, rows, stack,
+   each (shades), or the theme's two inks (INK, `o2m-dash-colours`). `o2m-dash`, per device: 1 the dots, rows, stack,
    0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
@@ -34,6 +34,7 @@
 
 const QDASH = (() => {
   const KEY = 'o2m-dash', LENS_KEY = 'o2m-dash-lens';
+  const COLOURS_KEY = 'o2m-dash-colours', COLOURS = ['hues', 'ink'];
   const LENSES = ['status', 'source', 'known', 'time'];
   const OTHER = 'var(--qd-other)';
   const slot = (n) => `var(--qd-${n})`;
@@ -71,6 +72,22 @@ const QDASH = (() => {
     });
     return groups;
   }
+  /* The other palette, `ink`: the theme's accent and its ink, nothing else, and borders
+     for the rest. It says one thing in every row: the ACCENT is what is new to you, grey
+     what you know, an outline what is set aside or missing (Mood has no such sense: its
+     accent is the bright, lively side). A group always looks the same, in the order
+     that keeps neighbours apart. a = accent, g = ink, o = outline; queuedash.css. */
+  const INK = {
+    status: { library: 'g1', new: 'a1', favorites: 'g2', incoming: 'a2', podcast: 'g3', info: 'g4', radio: 'a3', hidden: 'o1', trash: 'o2' },
+    origin: { playlists: 'g1', albums: 'g2', favorites: 'g3', tags: 'a2', spoken: 'g4', habits: 'o1', radio: 'a3', discovery: 'a1' },
+    mood: { dark: 'g1', calm: 'g3', happy: 'a2', energetic: 'a1', none: 'o1' },
+    known: { never: 'a1', old: 'a2', mid: 'g3', recent: 'g1' },
+    time: { music: 'g2', voice: 'g4' },
+  };
+  const INKS = ['a1', 'a2', 'a3', 'g1', 'g2', 'g3', 'g4', 'o1', 'o2'];
+  function dress(el, look) {
+    for (const k of INKS) el.classList.toggle(k, k === look);
+  }
   // Under the title "Played", short: a phone has to hold the four on a line or so.
   const SHORT = { albums: 'Albums', never: 'Never', old: '> 3 months', mid: '< 3 months', recent: '< 2 weeks' };
   // What a narrow legend says before it says nothing (fitKeys).
@@ -85,6 +102,7 @@ const QDASH = (() => {
     view: VIEWS.includes(read(KEY, '1')) ? read(KEY, '1') : '1',
     get on() { return this.view !== '0'; },
     lens: LENSES.includes(read(LENS_KEY, '')) ? read(LENS_KEY, '') : 'status',
+    colours: COLOURS.includes(read(COLOURS_KEY, '')) ? read(COLOURS_KEY, '') : 'hues',
     items: [], index: null, fill: null, busy: false, visible: false,
     sourceSlot: new Map(),     // source name → palette slot, kept for the page's life
     hover: null, hoverKey: null,
@@ -200,10 +218,18 @@ const QDASH = (() => {
     root.hidden = !state.on;
     root.classList.toggle('rows', inRows());
     root.classList.toggle('stack', state.view === 'stack');
+    root.classList.toggle('ink', state.colours === 'ink');
   }
   function setView(v) {
     state.view = VIEWS.includes(v) ? v : '1';
     try { localStorage.setItem(KEY, state.view); } catch (e) {}
+    apply();
+    paint();
+  }
+
+  function setColours(v) {
+    state.colours = COLOURS.includes(v) ? v : 'hues';
+    try { localStorage.setItem(COLOURS_KEY, state.colours); } catch (e) {}
     apply();
     paint();
   }
@@ -300,7 +326,8 @@ const QDASH = (() => {
         box.appendChild(el);
         els.set(it.tlid, el);
       }
-      el.style.setProperty('--c', g.color);
+      if (g.look) el.style.removeProperty('--c'); else el.style.setProperty('--c', g.color);
+      dress(el, g.look);
       el.classList.toggle('past', past.has(it.tlid));
       el.classList.toggle('now', it.tlid === curTlid);
       el.classList.toggle('cut', it === g.items[0] && g !== groups[0]);
@@ -370,13 +397,14 @@ const QDASH = (() => {
       if (row.hidden) continue;
       // A radio has no minutes: Status and Type already count it.
       const groups = shades(grouped(k, of).filter(x => k !== 'time' || x.key !== 'radio'));
+      if (state.colours === 'ink') groups.forEach(x => { x.look = INK[k][x.key] || 'g4'; });
       if (k === 'time') paintSlices(g, slices(groups, state.items.length));
       else paintDots(g, groups);
       const val = (x) => k === 'time' ? dur(sumMs(x.items)) : x.items.length;
       const size = (x) => k === 'time' ? sumMs(x.items) : x.items.length;
       const all = groups.reduce((s, x) => s + size(x), 0) || 1;
       const html = `<span class="qd-name">${title}</span>` + groups.map(x =>
-        `<span class="qd-key" data-n="${size(x)}" data-word="${esc(SHORT[x.key] || x.label)}" data-tiny="${esc(TINY[x.key] || SHORT[x.key] || x.label)}" data-say="${esc(`${title}: ${x.label} · ${val(x)} · ${Math.round(100 * size(x) / all)}%`)}"><i style="background:${x.color}"></i><em>${esc(SHORT[x.key] || x.label)}</em><b>${val(x)}</b></span>`).join('');
+        `<span class="qd-key" data-n="${size(x)}" data-word="${esc(SHORT[x.key] || x.label)}" data-tiny="${esc(TINY[x.key] || SHORT[x.key] || x.label)}" data-say="${esc(`${title}: ${x.label} · ${val(x)} · ${Math.round(100 * size(x) / all)}%`)}"><i class="${x.look || ''}"${x.look ? '' : ` style="--c:${x.color}"`}></i><em>${esc(SHORT[x.key] || x.label)}</em><b>${val(x)}</b></span>`).join('');
       const keys = row.firstElementChild;
       if (keys._html !== html) { keys._html = html; keys._w = 0; keys.innerHTML = html; }
     }
@@ -392,7 +420,8 @@ const QDASH = (() => {
       if (i >= want) { el.remove(); g.els.delete(i); continue; }
       if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
       el.className = flat[i] ? 'qd-dot' + (i && flat[i] !== flat[i - 1] ? ' cut' : '') : 'qd-ring';
-      if (flat[i]) el.style.setProperty('--c', flat[i].color);
+      if (flat[i]?.look) el.classList.add(flat[i].look);
+      if (flat[i] && !flat[i].look) el.style.setProperty('--c', flat[i].color); else el.style.removeProperty('--c');
       g.order.push({ el, it: null });
     }
   }
@@ -418,20 +447,30 @@ const QDASH = (() => {
       if (over()) k.em.textContent = was;
     }
   }
-  /* Every row spans the full width, whatever the queue holds: one line of squares
-     while they stay legible, else two or three, filled column by column so that a
-     group's width is still its share. Few entries make them wider than high. Mood,
-     which has fewer than the others, takes the same height in lines of its own. */
+  /* Every row spans the full width, whatever the queue holds, in SQUARES: one line of
+     them while they are a fair size, else as many lines as it takes, within a row's
+     height, filled column by column so that a group's width is still its share. Only
+     a handful of entries make them wider than high. Mood, which has fewer than the
+     others, takes the same height in lines of its own. The space between two squares
+     and the radius of their corners follow their size. */
   function layoutRows() {
     const w = $('.qd-rows').clientWidth, ui = parseFloat(getComputedStyle(root).getPropertyValue('--ui')) || 1;
     if (!w) return;
     root.querySelectorAll('.qd-keys').forEach(fitKeys);
     const n = Math.max(...Object.values(strips).map(g => g.order.length), 1);
-    const lines = Math.max(1, Math.ceil(n * 4.6 * ui / w)), cols = Math.ceil(n / lines);
-    const height = lines * Math.round(Math.max(Math.min(w / cols, 14 * ui), lines === 1 ? 9 * ui : 0));
+    const tall = Math.max(1, Math.floor(Math.sqrt(31 * ui * n / w)));      // squares, 31px a row at most
+    const lines = Math.min(tall, Math.max(1, Math.ceil(9 * ui * n / w)));
+    const cols = Math.ceil(n / lines), side = Math.min(w / cols, 22 * ui);
+    const gap = Math.max(1, Math.min(3, Math.round(side * .11)));
+    const height = Math.round(lines * Math.max(side, lines === 1 ? 8 * ui : 0));
+    root.style.setProperty('--gap', gap + 'px');
+    root.style.setProperty('--rad', Math.max(1, Math.min(4, side * .17)).toFixed(1) + 'px');
+    root.style.setProperty('--edge', side > 11 ? '1.5px' : '1px');
     for (const [k, g] of Object.entries(strips)) {
-      const m = g.order.length || 1, own = k === 'mood' ? Math.max(1, Math.ceil(m * 4.6 * ui / w)) : lines;
-      const across = k === 'mood' ? Math.ceil(m / own) : cols, cw = w / across, ch = height / own;
+      const m = g.order.length || 1;
+      const own = k === 'mood' ? Math.max(1, Math.min(lines, Math.round(Math.sqrt(height * m / w)))) : lines;
+      // The last column's space falls outside: the squares end where the row does.
+      const across = k === 'mood' ? Math.ceil(m / own) : cols, cw = (w + gap) / across, ch = (height + gap) / own;
       Object.assign(g, { cols: across, lines: own, cw, ch });
       g.box.style.height = height + 'px';
       g.box.classList.toggle('one', own === 1);
@@ -529,5 +568,6 @@ const QDASH = (() => {
   function setHoverKey(say) { if (say !== state.hoverKey) { state.hoverKey = say; paintLine(); } }
   function setHover(it) { if (it !== state.hover) { state.hover = it; paintLine(); markHover(); } }
 
-  return { mount, refresh, note, setBusy, setView, get view() { return state.view; } };
+  return { mount, refresh, note, setBusy, setView, setColours,
+           get view() { return state.view; }, get colours() { return state.colours; } };
 })();

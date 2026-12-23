@@ -1427,11 +1427,16 @@ function renderSettings() {
       <div class="set-sec-h">Queue dashboard</div>
       <div class="set-note">What the queue is made of, at the head of the Mood section, and
         what a fill is doing while it runs. Dots show one reading at a time; Rows of squares
-        show status, type, played before and time together, each row the whole queue; joined, the legends are underneath. Stored in this browser.</div>
+        show status, type, played before and time together, each row the whole queue; joined, the legends are underneath.
+        In the theme's colours, the accent is what is new to you, grey what you know. Stored in this browser.</div>
       <div class="set-row">
         <select id="queue-dash-view" class="set-select">
           ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['stack', 'Rows of squares, joined'], ['0', 'Hidden']].map(([v, l]) =>
             `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.view === v ? ' selected' : ''}>${l}</option>`).join('')}
+        </select>
+        <select id="queue-dash-colours" class="set-select" aria-label="Colours of the rows">
+          ${[['hues', 'Rows: one colour each'], ['ink', "Rows: the theme's colours"]].map(([v, l]) =>
+            `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.colours === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
     </div>
@@ -1547,6 +1552,9 @@ function renderSettings() {
   }));
   body.querySelector('#queue-dash-view')?.addEventListener('change', (e) => {
     if (typeof QDASH !== 'undefined') QDASH.setView(e.target.value);
+  });
+  body.querySelector('#queue-dash-colours')?.addEventListener('change', (e) => {
+    if (typeof QDASH !== 'undefined') QDASH.setColours(e.target.value);
   });
   body.querySelector('#og-all-active')?.addEventListener('change', (e) => {
     if (typeof OBJGRID !== 'undefined') OBJGRID.setShowAll(e.target.value === '1');
