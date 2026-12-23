@@ -1425,12 +1425,13 @@ function renderSettings() {
     </div>
     <div class="set-sec">
       <div class="set-sec-h">Queue dashboard</div>
-      <div class="set-note">The dots and figures at the head of the Mood section: what the
-        queue is made of, and what a fill is doing while it runs. Stored in this browser.</div>
+      <div class="set-note">What the queue is made of, at the head of the Mood section, and
+        what a fill is doing while it runs. Dots show one reading at a time; Rows of squares
+        show status, type, played before and time together, each row the whole queue. Stored in this browser.</div>
       <div class="set-row">
-        <select id="queue-dash-on" class="set-select">
-          <option value="1"${typeof QDASH !== 'undefined' && QDASH.on ? ' selected' : ''}>Shown</option>
-          <option value="0"${typeof QDASH !== 'undefined' && QDASH.on ? '' : ' selected'}>Hidden</option>
+        <select id="queue-dash-view" class="set-select">
+          ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['0', 'Hidden']].map(([v, l]) =>
+            `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.view === v ? ' selected' : ''}>${l}</option>`).join('')}
         </select>
       </div>
     </div>
@@ -1544,8 +1545,8 @@ function renderSettings() {
     try { localStorage.setItem(MARK_KEY, b.dataset.markSet); } catch (e) {}
     applyMark(); renderSettings();
   }));
-  body.querySelector('#queue-dash-on')?.addEventListener('change', (e) => {
-    if (typeof QDASH !== 'undefined') QDASH.setOn(e.target.value === '1');
+  body.querySelector('#queue-dash-view')?.addEventListener('change', (e) => {
+    if (typeof QDASH !== 'undefined') QDASH.setView(e.target.value);
   });
   body.querySelector('#og-all-active')?.addEventListener('change', (e) => {
     if (typeof OBJGRID !== 'undefined') OBJGRID.setShowAll(e.target.value === '1');

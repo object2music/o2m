@@ -187,6 +187,38 @@ def source_of(info, in_library, box_name):
     return label or 'Added by hand'
 
 
+def origin_of(info, in_library, uri, kind):
+    """What KIND of source brought a queued track, where `source_of` names it: a
+    long queue has some twenty names, too many for one line of proportions."""
+    if kind == 'radio':
+        return 'radio'
+    if kind == 'voice':
+        return 'spoken'
+    info = info or {}
+    link, bucket = info.get('library_link') or '', info.get('option_type') or ''
+    now = info.get('library_display') or ''
+    if (now or in_library) in ('Reco', 'Reco After Track'):
+        return 'discovery'
+    if link == 'o2m:history':
+        return 'habits'
+    if link in ('o2m:favorites', 'spotify:favorites'):
+        return 'favorites'
+    # What this fill displays comes first: the link falls back to the box's first
+    # playlist (a tag drawn beside playlists), and the row's may be an older fill's.
+    for said in (now, link, in_library or ''):
+        for kinds, origin in ((('spotify:playlist', 'playlist:'), 'playlists'),
+                              (('spotify:album', 'album:', 'spotify:artist', 'artist:', 'Albums & artists'), 'albums'),
+                              (('tag:',), 'tags')):
+            if said.startswith(kinds):
+                return origin
+        if said is link and bucket in ('favorites', 'incoming', 'new'):
+            return 'favorites' if bucket == 'favorites' else 'discovery'
+    # An activated album or artist may leave no link: its box says what it is.
+    if (info.get('box_id') or '').startswith(('obj:spotify:album:', 'obj:spotify:artist:')):
+        return 'albums'
+    return 'other'
+
+
 def queue_rows(o2m, now):
     """One row per entry of the queue, in order, and the index being played."""
     from o2m_core.o2mmodels import Track
@@ -211,6 +243,7 @@ def queue_rows(o2m, now):
             'tlid': t.tlid, 'uri': uri, 'name': t.track.name or (s.name if s else '') or '', 'kind': kind,
             'status': status_of((s.option_type if s else '') or info.get('option_type'), kind),
             'source': source_of(info, s.in_library if s else '', names[uid]), 'box': names[uid],
+            'origin': origin_of(info, s.in_library if s else '', uri, kind),
             # Days since the last play; None = never played.
             'days': max(0, (now - s.last_read_date).days) if played and s.last_read_date else (0 if played else None),
             'pop': round(s.popularity, 2) if s and s.popularity is not None and kind == 'music' else None,

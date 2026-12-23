@@ -2787,6 +2787,12 @@ per queue entry, and four figures that are also the tabs — new, sources, unpla
 come — each sorting and colouring the same dots, the bar and the legend. On by default,
 Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
 
+- **A second form, in the same setting: Rows of squares** (`o2m-dash` = `rows`, 2026-12-23).
+  Status, Type, Played and Time one under the other, each row the WHOLE queue at full
+  width, so shares compare from row to row; the entry playing or hovered is marked in
+  each. **Type** is `origin_of`: the kind of source (playlists, albums & artists, tags,
+  habits, discovery…), a long queue having some twenty source NAMES. A server that does not
+  answer it gets no such row. Under Time a square is a slice of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and
   box, ingredient, candidates weighed, tracks kept. `FillProgress` (`o2m_core/fillprogress.py`)
   is fed from `filling()`, `one_box_changed`, the AUTO buckets, each box line, `_selection_pool`

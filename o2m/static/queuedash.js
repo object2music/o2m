@@ -10,13 +10,18 @@
    server (/api/fill_progress, o2m_core/fillprogress.py) — nothing is animated to
    look busy.
 
+   Settings → Queue dashboard has a second form, "Rows of squares": the readings
+   one under the other instead of behind tabs, each row being the WHOLE queue, so
+   that widths compare from one row to the next. One square per entry, sorted by the
+   row's own groups; the entry playing, or under the pointer, is marked in every row.
+   Under Time a square is an equal slice of the minutes, not an entry.
+
    It asks only while it can be SEEN (IntersectionObserver): a phone shows one
    section at a time, and the Basic view has no Mood section at all.
 
    Colours: the categorical palette of queuedash.css, one slot per entity and
    never per rank, in the order it was checked for colour blindness — so statuses
-   and slots are listed in that order. Settings → Queue dashboard turns it off
-   (`o2m-dash`, per device).
+   and slots are listed in that order. `o2m-dash`, per device: 1 the dots, rows, 0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
    read at call time. */
@@ -30,21 +35,29 @@ const QDASH = (() => {
     status: [['library', 'Library', slot(1)], ['new', 'New', slot(2)], ['favorites', 'Favorites', slot(3)],
              ['incoming', 'Incoming', slot(4)], ['podcast', 'Podcast', slot(5)], ['info', 'News', slot(6)],
              ['radio', 'Radio', slot(7)], ['other', 'Other', OTHER]],
+    origin: [['playlists', 'Playlists', slot(1)], ['albums', 'Albums & artists', slot(2)],
+             ['favorites', 'Favorites', slot(3)], ['tags', 'Tags', slot(4)], ['spoken', 'Spoken', slot(5)],
+             ['habits', 'Habits', slot(6)], ['radio', 'Radio', slot(7)], ['discovery', 'Discovery', slot(8)],
+             ['other', 'Other', OTHER]],
     // An ordered scale: one hue, the strongest step for what was never played.
     known: [['never', 'Never played', 'var(--qd-k1)'], ['old', 'Over 3 months ago', 'var(--qd-k2)'],
             ['mid', 'Last 3 months', 'var(--qd-k3)'], ['recent', 'Last 2 weeks', 'var(--qd-k4)']],
     time: [['music', 'Music', slot(1)], ['voice', 'Voice', slot(5)], ['radio', 'Radio', slot(7)]],
   };
+  const VIEWS = ['1', 'rows', '0'];
+  const ROWS = [['status', 'Status'], ['origin', 'Type'], ['known', 'Played'], ['time', 'Time']];
+  // Under the title "Played", short: a phone has to hold the four on a line or so.
+  const SHORT = { never: 'Never', old: '> 3 months', mid: '< 3 months', recent: '< 2 weeks' };
   const MAX_SOURCES = 7;
   const POLL_MS = 700;
 
   const read = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
   const state = {
-    on: read(KEY, '1') !== '0',
+    view: VIEWS.includes(read(KEY, '1')) ? read(KEY, '1') : '1',
+    get on() { return this.view !== '0'; },
     lens: LENSES.includes(read(LENS_KEY, '')) ? read(LENS_KEY, '') : 'status',
     items: [], index: null, fill: null, busy: false, visible: false,
     sourceSlot: new Map(),     // source name → palette slot, kept for the page's life
-    dots: new Map(),           // tlid → element
     hover: null,
   };
   let root = null, timer = null, statsBusy = false, statsAgain = false;
@@ -54,7 +67,7 @@ const QDASH = (() => {
   /* ── Reading an entry ──────────────────────────────────────────────────── */
 
   function groupOf(it, lens = state.lens) {
-    if (lens === 'status') return it.status;
+    if (lens === 'status' || lens === 'origin') return it[lens];
     if (lens === 'time') return it.kind;
     if (lens === 'known') return it.days == null ? 'never' : it.days > 90 ? 'old' : it.days > 14 ? 'mid' : 'recent';
     return it.source;
@@ -77,11 +90,11 @@ const QDASH = (() => {
     return out;
   }
   /* The groups of the current reading, with their entries, empty ones left out. */
-  function grouped() {
-    const defs = state.lens === 'source' ? sourceGroups() : GROUPS[state.lens];
+  function grouped(lens = state.lens) {
+    const defs = lens === 'source' ? sourceGroups() : GROUPS[lens];
     const known = new Set(defs.map(d => d[0])), last = defs[defs.length - 1][0];
     const by = new Map(defs.map(d => [d[0], []]));
-    for (const it of state.items) { const g = groupOf(it); by.get(known.has(g) ? g : last).push(it); }
+    for (const it of state.items) { const g = groupOf(it, lens); by.get(known.has(g) ? g : last).push(it); }
     return defs.map(([key, label, color]) => ({ key, label, color, items: by.get(key) })).filter(g => g.items.length);
   }
   const sumMs = (l) => l.reduce((n, it) => n + it.ms, 0);
@@ -105,6 +118,8 @@ const QDASH = (() => {
       <div class="qd-dots" aria-hidden="true"></div>
       <div class="qd-bar" aria-hidden="true"></div>
       <div class="qd-detail"></div>
+      <div class="qd-rows">${ROWS.map(([k, l]) => `<div class="qd-row" data-row="${k}">
+        <div class="qd-keys"><span class="qd-name">${l}</span></div><div class="qd-strip" aria-hidden="true"></div></div>`).join('')}</div>
       <div class="qd-line" aria-live="off"></div>`;
     host.parentNode.insertBefore(root, host);
     root.querySelector('.qd-tabs').addEventListener('click', (e) => {
@@ -114,28 +129,36 @@ const QDASH = (() => {
       try { localStorage.setItem(LENS_KEY, state.lens); } catch (err) {}
       paint();
     });
-    const dots = $('.qd-dots');
-    dots.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') setHover(itemAt(e)); });
-    dots.addEventListener('pointerleave', () => setHover(null));
-    dots.addEventListener('click', (e) => {
-      const it = itemAt(e);
-      if (it && typeof openTrackDetailSheet === 'function') openTrackDetailSheet(it.uri, { name: it.name });
-    });
+    dots = grid($('.qd-dots'));
+    root.querySelectorAll('.qd-row').forEach(el => { strips[el.dataset.row] = grid(el.querySelector('.qd-strip')); });
+    for (const g of [dots, ...Object.values(strips)]) {
+      g.box.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') setHover(itemAt(g, e)); });
+      g.box.addEventListener('pointerleave', () => setHover(null));
+      g.box.addEventListener('click', (e) => {
+        const it = itemAt(g, e);
+        if (it && typeof openTrackDetailSheet === 'function') openTrackDetailSheet(it.uri, { name: it.name });
+      });
+    }
     new IntersectionObserver((es) => {
       const v = es[es.length - 1].isIntersecting;
       if (v === state.visible) return;
       state.visible = v;
       if (v) { refresh(); poll(); }
     }).observe(root);
-    new ResizeObserver(() => layout()).observe(dots);
+    new ResizeObserver(() => layout()).observe(root);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); poll(); } });
     apply();
   }
-  function apply() { if (root) root.hidden = !state.on; }
-  function setOn(on) {
-    state.on = !!on;
-    try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+  function apply() {
+    if (!root) return;
+    root.hidden = !state.on;
+    root.classList.toggle('rows', state.view === 'rows');
+  }
+  function setView(v) {
+    state.view = VIEWS.includes(v) ? v : '1';
+    try { localStorage.setItem(KEY, state.view); } catch (e) {}
     apply();
+    paint();
   }
 
   /* ── Data ──────────────────────────────────────────────────────────────── */
@@ -191,6 +214,7 @@ const QDASH = (() => {
   function paint() {
     if (!root || !state.on) return;
     root.classList.toggle('filling', filling());
+    if (state.view === 'rows') { paintRows(); paintLine(); return; }
     const n = state.items.length, pct = (k) => n ? Math.round(100 * k / n) + '%' : '–';
     const news = state.items.filter(it => it.status === 'new').length;
     const never = state.items.filter(it => it.days == null).length;
@@ -204,64 +228,148 @@ const QDASH = (() => {
       if (v.textContent !== String(fig[k])) v.textContent = fig[k];
     });
     const groups = grouped();
-    paintDots(groups);
+    paintDots(dots, groups);
+    layoutDots();
     paintBar(groups);
     paintDetail(groups);
     paintLine();
   }
 
-  let _order = [];           // what sits at each place of the grid: entries, then rings
-  function paintDots(groups) {
-    const box = $('.qd-dots'), seen = new Set();
-    _order = [];
+  /* A set of marks: its elements by key, and what sits at each place — entries,
+     then rings. The dots are one; each row of squares is another. */
+  const grid = (box) => ({ box, els: new Map(), order: [], cols: 1, lines: 1, cw: 0, ch: 0 });
+  let dots = null;
+  const strips = {};
+  function paintDots(g_, groups) {
+    const { box, els } = g_, seen = new Set(), order = g_.order = [];
     const curTlid = state.index != null ? state.items[state.index]?.tlid : null;
     const past = new Set(state.index != null ? state.items.slice(0, state.index).map(it => it.tlid) : []);
     for (const g of groups) for (const it of g.items) {
-      let el = state.dots.get(it.tlid);
+      let el = els.get(it.tlid);
       if (!el) {
         el = document.createElement('i');
         el.className = 'qd-dot entering';
         box.appendChild(el);
-        state.dots.set(it.tlid, el);
+        els.set(it.tlid, el);
       }
       el.style.setProperty('--c', g.color);
       el.classList.toggle('past', past.has(it.tlid));
       el.classList.toggle('now', it.tlid === curTlid);
       seen.add(it.tlid);
-      _order.push({ el, it });
+      order.push({ el, it });
     }
-    for (const [tlid, el] of state.dots) if (!seen.has(tlid)) { el.remove(); state.dots.delete(tlid); }
+    for (const [tlid, el] of els) if (!seen.has(tlid)) { el.remove(); els.delete(tlid); }
     const rings = [...box.querySelectorAll('.qd-ring')], want = missing();
     for (let i = 0; i < Math.max(rings.length, want); i++) {
       if (i >= want) { rings[i].remove(); continue; }
       const el = rings[i] || box.appendChild(Object.assign(document.createElement('i'), { className: 'qd-ring' }));
-      _order.push({ el, it: null });
+      order.push({ el, it: null });
     }
-    layout();
   }
-  /* A grid laid out by transform, so a dot that changes place TRAVELS there. The
-     cell shrinks as the queue grows: about four rows, never under 9px. */
-  let _cell = 0, _cols = 1;
-  function layout() {
-    if (!root) return;
-    const box = $('.qd-dots'), w = box.clientWidth, n = _order.length;
-    if (!w) return;
-    const ui = parseFloat(getComputedStyle(box).getPropertyValue('--ui')) || 1;
-    _cell = Math.max(9 * ui, Math.min(18 * ui, Math.sqrt(w * 66 * ui / Math.max(n, 1))));
-    _cols = Math.max(1, Math.floor(w / _cell));
-    _cell = Math.min(18 * ui, w / _cols);
-    box.style.height = Math.max(1, Math.ceil(n / _cols)) * _cell + 'px';
-    box.style.setProperty('--cell', _cell + 'px');
-    _order.forEach(({ el }, i) => {
-      el.style.transform = `translate(${(i % _cols) * _cell}px, ${Math.floor(i / _cols) * _cell}px)`;
-    });
+  function settle(box) {
     const fresh = box.querySelectorAll('.entering');
     if (fresh.length) { box.offsetWidth; fresh.forEach(el => el.classList.remove('entering')); }
   }
-  function itemAt(e) {
-    const r = $('.qd-dots').getBoundingClientRect();
-    const c = Math.floor((e.clientX - r.left) / _cell), l = Math.floor((e.clientY - r.top) / _cell);
-    return c < 0 || c >= _cols ? null : _order[l * _cols + c]?.it || null;
+  const layout = () => state.view === 'rows' ? layoutRows() : layoutDots();
+  /* A grid laid out by transform, so a dot that changes place TRAVELS there. The
+     cell shrinks as the queue grows: about four rows, never under 9px. */
+  function layoutDots() {
+    const { box, order } = dots, w = box.clientWidth, n = order.length;
+    if (!w) return;
+    const ui = parseFloat(getComputedStyle(box).getPropertyValue('--ui')) || 1;
+    let cell = Math.max(9 * ui, Math.min(18 * ui, Math.sqrt(w * 66 * ui / Math.max(n, 1))));
+    const cols = Math.max(1, Math.floor(w / cell));
+    cell = Math.min(18 * ui, w / cols);
+    Object.assign(dots, { cols, lines: Math.max(1, Math.ceil(n / cols)), cw: cell, ch: cell });
+    box.style.height = dots.lines * cell + 'px';
+    box.style.setProperty('--cell', cell + 'px');
+    order.forEach(({ el }, i) => {
+      el.style.transform = `translate(${(i % cols) * cell}px, ${Math.floor(i / cols) * cell}px)`;
+    });
+    settle(box);
+  }
+  function itemAt(g, e) {
+    const r = g.box.getBoundingClientRect();
+    const c = Math.floor((e.clientX - r.left) / g.cw), l = Math.floor((e.clientY - r.top) / g.ch);
+    if (c < 0 || c >= g.cols || l < 0 || l >= g.lines) return null;
+    return g.order[g === dots ? l * g.cols + c : c * g.lines + l]?.it || null;
+  }
+
+  /* ── The rows of squares ───────────────────────────────────────────────── */
+
+  /* `n` equal slices shared between groups by their minutes: largest remainder,
+     and a group that has any keeps one. */
+  function slices(groups, n) {
+    const parts = groups.map(g => ({ g, ms: sumMs(g.items) })).filter(p => p.ms > 0);
+    const all = parts.reduce((s, p) => s + p.ms, 0);
+    for (const p of parts) { p.exact = n * p.ms / all; p.n = Math.max(1, Math.floor(p.exact)); }
+    for (let left = n - parts.reduce((s, p) => s + p.n, 0); left && parts.length; left -= Math.sign(left)) {
+      const by = (p) => p.exact - p.n;
+      const pick = parts.filter(p => left > 0 || p.n > 1).sort((a, b) => left > 0 ? by(b) - by(a) : by(a) - by(b))[0];
+      if (!pick) break;
+      pick.n += Math.sign(left);
+    }
+    return parts;
+  }
+  function paintRows() {
+    for (const [k, title] of ROWS) {
+      const row = root.querySelector(`[data-row="${k}"]`), g = strips[k];
+      // A server older than this page does not say the type: no row, not a false one.
+      row.hidden = k === 'origin' && state.items.length > 0 && !state.items.some(it => it.origin);
+      if (row.hidden) continue;
+      // A radio has no minutes: Status and Type already count it.
+      const groups = grouped(k).filter(x => k !== 'time' || x.key !== 'radio');
+      if (k === 'time') paintSlices(g, slices(groups, state.items.length));
+      else paintDots(g, groups);
+      const val = (x) => k === 'time' ? dur(sumMs(x.items)) : x.items.length;
+      const html = `<span class="qd-name">${title}</span>` + groups.map(x =>
+        `<span class="qd-key"><i style="background:${x.color}"></i><em>${esc(SHORT[x.key] || x.label)}</em><b>${val(x)}</b></span>`).join('');
+      const keys = row.firstElementChild;
+      if (keys._html !== html) { keys._html = html; keys.innerHTML = html; }
+      // A legend that wraps while it fills would move the matrix up and down.
+      keys.style.minHeight = filling() ? keys.offsetHeight + 'px' : '';
+    }
+    layoutRows();
+    markHover();
+  }
+  function paintSlices(g, parts) {
+    const flat = parts.flatMap(p => Array(p.n).fill(p.g)), rings = missing();
+    const want = flat.length + rings, had = g.els.size;
+    g.order = [];
+    for (let i = 0; i < Math.max(want, had); i++) {
+      let el = g.els.get(i);
+      if (i >= want) { el.remove(); g.els.delete(i); continue; }
+      if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
+      el.className = flat[i] ? 'qd-dot' : 'qd-ring';
+      if (flat[i]) el.style.setProperty('--c', flat[i].color);
+      g.order.push({ el, it: null });
+    }
+  }
+  /* Every row spans the full width, whatever the queue holds: one line of squares
+     while they stay legible, else two or three, filled column by column so that a
+     group's width is still its share. Few entries make them wider than high. */
+  function layoutRows() {
+    const w = $('.qd-rows').clientWidth, ui = parseFloat(getComputedStyle(root).getPropertyValue('--ui')) || 1;
+    if (!w) return;
+    const n = Math.max(...Object.values(strips).map(g => g.order.length), 1);
+    const lines = Math.max(1, Math.ceil(n * 5.5 * ui / w)), cols = Math.ceil(n / lines);
+    const cw = w / cols, ch = Math.round(Math.max(Math.min(cw, 14 * ui), lines === 1 ? 9 * ui : 0));
+    for (const g of Object.values(strips)) {
+      Object.assign(g, { cols, lines, cw, ch });
+      g.box.style.height = lines * ch + 'px';
+      g.order.forEach(({ el }, i) => {
+        const c = Math.floor(i / lines), x = Math.round(c * cw);
+        el.style.width = Math.round((c + 1) * cw) - x + 'px';
+        el.style.height = ch + 'px';
+        el.style.transform = `translate(${x}px, ${(i % lines) * ch}px)`;
+      });
+      settle(g.box);
+    }
+  }
+  /* The entry under the pointer, found in the other rows too. */
+  function markHover() {
+    root.querySelectorAll('.qd-strip .hot').forEach(el => el.classList.remove('hot'));
+    if (state.hover) for (const [k, g] of Object.entries(strips)) if (k !== 'time') g.els.get(state.hover.tlid)?.classList.add('hot');
   }
 
   /* The bar measures entries, except under Time, where it measures minutes — a
@@ -321,6 +429,9 @@ const QDASH = (() => {
              `${f.kept}${f.target ? '/' + f.target : ''} queued`].filter(Boolean).join(' · ');
     } else if (!state.items.length) {
       txt = 'The queue is empty';
+    } else if (state.view === 'rows') {
+      txt = `${state.items.length} in the queue · ${dur(sumMs(upcoming()))} to come`
+        + (f && f.examined ? ` · chosen from ${f.examined.toLocaleString('en')}` : '');
     } else if (state.lens === 'known') {
       const p = state.items.filter(x => x.pop != null);
       txt = p.length ? `Average popularity ${Math.round(100 * p.reduce((n, x) => n + x.pop, 0) / p.length)} / 100` : 'No scored music';
@@ -335,7 +446,7 @@ const QDASH = (() => {
     }
     if (el.textContent !== txt) { el.textContent = txt; el.title = txt; }
   }
-  function setHover(it) { if (it !== state.hover) { state.hover = it; paintLine(); } }
+  function setHover(it) { if (it !== state.hover) { state.hover = it; paintLine(); markHover(); } }
 
-  return { mount, refresh, note, setBusy, setOn, get on() { return state.on; } };
+  return { mount, refresh, note, setBusy, setView, get view() { return state.view; } };
 })();

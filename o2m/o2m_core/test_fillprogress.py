@@ -4,7 +4,7 @@ import threading
 import types
 import unittest
 
-from o2m_core.fillprogress import FillProgress, line_label, queue_rows, source_of, status_of
+from o2m_core.fillprogress import FillProgress, line_label, origin_of, queue_rows, source_of, status_of
 from o2m_core.o2mmodels import Track
 
 
@@ -97,6 +97,30 @@ class TestNames(unittest.TestCase):
                                     'library_display': 'playlist:Vava'}, '', 'Auto'), 'Vava')
         self.assertEqual(source_of(None, 'Reco', ''), 'Recommendations')
         self.assertEqual(source_of(None, '', ''), 'Added by hand')
+
+
+    def test_origin_is_the_kind_of_the_source(self):
+        def origin(link='', bucket='library', display='', box='', in_library='', kind='music'):
+            return origin_of({'library_link': link, 'option_type': bucket, 'library_display': display,
+                              'box_id': box}, in_library, 'u', kind)
+        self.assertEqual(origin('spotify:playlist:1', display='playlist:Vava'), 'playlists')
+        # The incoming box read through its playlist is still a playlist.
+        self.assertEqual(origin('spotify:playlist:1', 'incoming', 'playlist:Incoming'), 'playlists')
+        self.assertEqual(origin(bucket='incoming'), 'discovery')
+        self.assertEqual(origin('spotify:playlist:1', display='Reco'), 'discovery')
+        self.assertEqual(origin('spotify:album'), 'albums')
+        self.assertEqual(origin('spotify:artist:9', display='artist:Bashung'), 'albums')
+        self.assertEqual(origin(box='obj:spotify:album:9'), 'albums')
+        self.assertEqual(origin('tag:jazz', display='tag:jazz'), 'tags')
+        self.assertEqual(origin('tag:jazz', in_library='playlist:Vava'), 'tags')
+        self.assertEqual(origin('spotify:playlist:1', display='tag:indie'), 'tags')
+        self.assertEqual(origin(bucket='new', in_library='playlist:Vava'), 'discovery')
+        self.assertEqual(origin('o2m:history'), 'habits')
+        self.assertEqual(origin('o2m:favorites'), 'favorites')
+        self.assertEqual(origin(kind='voice'), 'spoken')
+        self.assertEqual(origin(kind='radio'), 'radio')
+        self.assertEqual(origin_of(None, 'album:Fip', 'u', 'music'), 'albums')
+        self.assertEqual(origin_of(None, '', 'u', 'music'), 'other')
 
 
 class TestRows(unittest.TestCase):

@@ -81,6 +81,29 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 
+/* ── The other form: rows of squares, each one the whole queue ── */
+.qd-rows, #queue-dash.rows > :not(.qd-rows, .qd-line) { display: none; }
+#queue-dash.rows > .qd-rows { display: grid; gap: calc(9px * var(--ui)); }
+.qd-row[hidden] { display: none; }
+.qd-keys {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 calc(10px * var(--ui));
+  font-size: var(--t-label); line-height: calc(16px * var(--ui)); margin-bottom: calc(4px * var(--ui));
+}
+.qd-name { font-weight: 700; min-width: calc(42px * var(--ui)); }
+.rows .qd-key i { border-radius: 1px; }
+.rows.filling .qd-key { opacity: 1; }
+.rows .qd-line { margin-top: calc(6px * var(--ui)); }
+.qd-strip { position: relative; cursor: pointer; }
+.qd-row[data-row="time"] .qd-strip { cursor: default; }
+.qd-strip .qd-dot::before, .qd-strip .qd-ring::before { inset: 0 1px 1px 0; border-radius: 1px; }
+/* A share of the queue is one colour: what is behind is not dimmed here. */
+.qd-strip .qd-dot.past::before { opacity: 1; }
+.qd-strip .qd-dot.now, .qd-strip .qd-dot.hot { z-index: 1; }
+.qd-strip .qd-dot.now::after, .qd-strip .qd-dot.hot::after {
+  content: ''; position: absolute; inset: -2px -1px -1px -2px; border-radius: 2px;
+  border: calc(1.5px * var(--ui)) solid var(--text);
+}
+
 /* A phone wraps the same words over three lines. */
 @media (max-width: 699px) { .qd-detail { min-height: calc(54px * var(--ui)); } }
 
