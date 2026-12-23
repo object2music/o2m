@@ -6,6 +6,7 @@ from urllib import parse, error as url_error
 
 import o2m_core.util as util
 from o2m_core.dbhandler import DatabaseHandler, Track, Stats_Raw, Box
+from o2m_core.o2mmodels import Playlist
 from o2m_core.spotifyhandler import SpotifyHandler, SpotifyRateLimited
 from o2m_core import radiofrance as rf
 from o2m_core import boxdirectives as bdir
@@ -13,6 +14,7 @@ from o2m_core import webmedia
 from o2m_core import selection
 from o2m_core import boxbudget
 from o2m_core import episodeid
+from o2m_core.fillprogress import FillProgress, line_label
 from o2m_core import virtualbox as vbox
 from o2m_core.fairlock import FairRLock
 from o2m_core.player import InertPlayer
@@ -118,6 +120,7 @@ class O2mToMopidy:
         self._order_owner = None
         self._order_pending = False
         self._fills_mutex = threading.Lock()
+        self.progress = FillProgress()   # what the running fill is doing (the page's dashboard)
         # Trigger key → monotonic time it was last seen in flight or finished.
         # Swallows the repeats of a remote key held down and NFC double reads.
         self._triggers = {}
@@ -987,6 +990,8 @@ class O2mToMopidy:
         after the recommendation is computed, which takes a second or more)."""
         enrich = []
         tl = self.mopidyHandler.tracklist
+        if jobs:
+            self.progress.step('Recommendations', sum(len(range(1, len(j['tracks']), j['window'])) for j in jobs))
         for job in jobs:
             tracks, step = job['tracks'], job['window']
             for i in range(1, len(tracks), step):
@@ -1020,6 +1025,7 @@ class O2mToMopidy:
                         print(f"Error when Replacing at index {index} uri {uri} by uri {uris[0]}")
                         continue
                     print(f"Replacing at index {index} uri {uri} by uri {uris[0]}")
+                    self.progress.kept(1, count=False)
                     new = added[0]
                     self._track_info.pop(tlid, None)
                     self._track_info[new.tlid] = {
@@ -1067,9 +1073,11 @@ class O2mToMopidy:
         Counted, since fills from different callers overlap."""
         with self._fills_mutex:
             self._fills += 1
+        self.progress.begin()
         try:
             yield
         finally:
+            self.progress.end()
             with self._fills_mutex:
                 self._fills -= 1
 
@@ -1312,7 +1320,7 @@ class O2mToMopidy:
 
         #print(f"\nNew box added: {box}")
         if (box.uid != self.last_box_uid):  # If different from last box added - for NFC mode only
-            with self._box_ops_lock(), self._deferred_replacements(), self._ordering_batch():
+            with self._box_ops_lock(), self._deferred_replacements(), self._ordering_batch(), self.progress.nesting():
                 uri = "box:"+box.uid
                 self.update_stat_raw(uri)
 
@@ -1331,6 +1339,7 @@ class O2mToMopidy:
                     max_results = min(max_results, box.option_max_results)
                     #print (f"Max results : {max_results}")
                 
+                self.progress.enter_box(self.box_label(box.uid) or getattr(box, 'description', ''), max_results)
                 prev_tl_length = self.mopidyHandler.tracklist.get_length()
                 # plan_out: tracklistappend_box no longer adds anything itself on
                 # this path. The four patterns that used to add inline now
@@ -1355,6 +1364,7 @@ class O2mToMopidy:
                     directly_added = self.mopidyHandler.tracklist.get_length() - prev_tl_length
                     remaining = max(0, max_results - directly_added)
                     if remaining > 0:
+                        self.progress.step('Adding to the queue', min(remaining, lenght0))
                         self.add_tracks(box, tracklist_uris, remaining)
 
                 #Shuffle if new tracks were added — regardless of direct vs. indirect add in tracklistappend_box
@@ -1582,6 +1592,7 @@ class O2mToMopidy:
                     new_length = self.mopidyHandler.tracklist.get_length()
                     slice2 = self.mopidyHandler.tracklist.slice(prev_length, new_length)
                     #print(f"Adding {new_length - prev_length} tracks")
+                    self.progress.kept(len(slice2))
 
                     #***REPLACE AND DISCOVER IF OPTION ON***
                     #Calculate init values
@@ -2090,6 +2101,7 @@ class O2mToMopidy:
             #Common tracks
             if base_counts.get('common', 0) > 0:
                 print(f"\nAUTO : Common {base_counts['common']} tracks\n")
+                self.progress.step('Habits', base_counts['common'])
                 common = self.get_common_tracks(self.stats_hour(),window,_pool(base_counts['common']))
                 common = self._mood_pick(common, base_counts['common'], energy, valence, radius, discover_level)
                 self.add_tracks(active_box, common, base_counts['common'], "library","o2m:history")
@@ -2103,6 +2115,7 @@ class O2mToMopidy:
             box1 = self.dbHandler.get_box_by_option_type('incoming') if base_counts.get('incoming', 0) > 0 else None
             if box1 is not None:
                 print(f"\nAUTO : Incoming {base_counts['incoming']} tracks\n")
+                self.progress.step('Incoming', base_counts['incoming'])
                 library_link = self.get_spotify_playlist_from_box(box1)
                 self._auto_bucket_from_box(active_box, box1, base_counts['incoming'], _pool(base_counts['incoming']),
                                            energy, valence, radius, discover_level, "incoming", library_link)
@@ -2110,6 +2123,7 @@ class O2mToMopidy:
             #Favorites
             if base_counts.get('favorites', 0) > 0:
                 print(f"\nAUTO : Fav {base_counts['favorites']} tracks\n")
+                self.progress.step('Favorites', base_counts['favorites'])
                 box1 = self.dbHandler.get_box_by_option_type('favorites')
                 # Two sources, ONE budget. Each used to take the whole count, so the
                 # bucket served it twice (5 + 6 for a budget of 6, measured
@@ -2138,6 +2152,7 @@ class O2mToMopidy:
                 box1 = self.dbHandler.get_box_by_option_type('podcast')
                 if box1:
                     print(f"\nAUTO : Podcasts {base_counts['podcasts']} tracks\n")                
+                    self.progress.step('Podcasts', base_counts['podcasts'])
                     _plan = []
                     _pods = self.tracklistappend_box(box1,base_counts['podcasts'],attribute_to=active_box,plan_out=_plan)
                     self.apply_fill_plan(active_box, _plan)
@@ -2152,6 +2167,7 @@ class O2mToMopidy:
             # The sources return tracks only now; this is the same net as
             # _auto_bucket_from_box, for the day one does not.
             if base_counts.get('albums_artists', 0) > 0:
+                self.progress.step('Albums & artists', base_counts['albums_artists'])
                 if (random.choice([1,2])) == 1:
                     print(f"\nAUTO : Albums {base_counts['albums_artists']} tracks\n")
                     aa = self.spotifyHandler.get_my_albums_tracks(_pool(base_counts['albums_artists']),discover_level)
@@ -2167,6 +2183,7 @@ class O2mToMopidy:
 
             #Playlists
             if base_counts.get('playlists', 0) > 0:
+                self.progress.step('Playlists', base_counts['playlists'])
                 pl_tracks,lib_link = self.spotifyHandler.get_playlists_tracks(_pool(base_counts['playlists']),discover_level)
                 # Mood-bias the playlist pool while keeping each uri paired with its library link
                 link_by_uri = dict(zip(pl_tracks, lib_link))
@@ -2179,6 +2196,7 @@ class O2mToMopidy:
             box1 = self.dbHandler.get_news_source_box() if base_counts.get('news', 0) > 0 else None
             if box1 is not None:
                 print(f"\nAUTO : News {base_counts['news']} tracks\n")
+                self.progress.step('New', base_counts['news'])
                 self._auto_bucket_from_box(active_box, box1, base_counts['news'], _pool(base_counts['news']),
                                            energy, valence, radius, discover_level, "new", "o2m:new")
 
@@ -2782,6 +2800,7 @@ class O2mToMopidy:
             _budget = boxbudget.BoxBudget(
                 max_results, [x for x in data if not bdir.is_directive(x)])
             _open = None   # counts before the line being served, settled at the next
+            _line_step = None
 
             def _counts():
                 n = sum(len(x) if isinstance(x, list) else (1 if x else 0)
@@ -2792,7 +2811,9 @@ class O2mToMopidy:
                 # Settle the previous line here rather than after its branch: several
                 # branches leave with `continue`.
                 if _open is not None:
-                    _budget.spent(_counts() - _open)
+                    _line_got = _counts() - _open
+                    _budget.spent(_line_got)
+                    self.progress.got(_line_step, _line_got)
                     _open = None
                 # Windows were already resolved above. Directives (dl:/mood:) were
                 # read by the pre-pass in effective_dl / effective_mood, so they must
@@ -2806,6 +2827,11 @@ class O2mToMopidy:
                         print(f"box {box.uid}: budget spent, '{content.strip()[:60]}' skipped")
                         continue
                     _open = _counts()
+                    _line_step = None
+                    if 'box:' not in content:   # an included box announces itself
+                        # The AUTO mix announces its own buckets, each with its count.
+                        _line_step = self.progress.step(self._fill_line_label(content),
+                                                        0 if content.strip().startswith('auto') else max_results)
 
                 # A tag: every track carrying it, drawn like an artist is — through
                 # _expand_pick (popularity, mood, cooldown), since a tag is a body of
@@ -3099,6 +3125,9 @@ class O2mToMopidy:
                 else : 
                     if "playlist" in content: self.update_stat_raw(content)
                     tracklist_uris.append(content)  # Recupère l'uri de chaque track pour l'ajouter dans une liste
+
+            if _open is not None:
+                self.progress.got(_line_step, _counts() - _open)   # the last line
 
             #print (f"AUTO : Box : {tracklist_uris}")
             #tracklist_uris = util.flatten_list(tracklist_uris)
@@ -4883,6 +4912,7 @@ class O2mToMopidy:
         but a directly-tapped box whose OWN tracks are hidden or trash passes
         False, or the exclusion would gut it (bug: 60/66 hidden -> 6 playable).
         """
+        self.progress.examined(len(uris))
         feat, pop, last_read, rc, seq, excluded = {}, {}, {}, {}, {}, set()
         # The rotation ruler, read once for the whole pool (see recent_music_play_seq).
         seq_tail = self.dbHandler.recent_music_play_seq(self.cooldown_seq_window)
@@ -5065,6 +5095,19 @@ class O2mToMopidy:
 
     def get_newrecent_tracks(self, limit, days=60):
         return self.dbHandler.get_uris_newrecent(limit, days)
+
+    def _fill_line_label(self, line):
+        """The name of a box line for the fill's journal, from what is cached: the
+        network is never asked, this runs inside the fill."""
+        line = (line or '').strip()
+        known = self.library_name_cache
+        if line.startswith('spotify:playlist:') and line not in known:
+            try:
+                row = Playlist.get_or_none(Playlist.id == line.split(':')[2].split('?')[0])
+                known = {line: row.name} if row and row.name else {}
+            except Exception:
+                known = {}
+        return line_label(line, known)
 
     def track_info_for_uri(self, uri):
         """The live entry (tlid, info) of a track in the tracklist, or (None, None).

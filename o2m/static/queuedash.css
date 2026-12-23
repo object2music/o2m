@@ -1,0 +1,89 @@
+/* ══ The queue's dashboard — behaviour and rationale: static/queuedash.js ═════ */
+
+/* The categorical palette, in the slot order it was checked in (adjacent pairs,
+   colour blindness and normal vision) on the four grounds of the themes: white,
+   Bulletin's cream, and the two dark ones. On the light grounds four slots sit
+   under 3:1, which is why the legend always says every figure in words. */
+#queue-dash {
+  --qd-1: #338ced; --qd-2: #e76624; --qd-3: #00a888; --qd-4: #d28e05;
+  --qd-5: #e24d8b; --qd-6: #0aac23; --qd-7: #9887ef; --qd-8: #eb6263;
+  --qd-other: #8a8a8a;
+  --qd-k1: #b6d5f8; --qd-k2: #6aabf1; --qd-k3: #257de0; --qd-k4: #1757ac;
+  padding: calc(8px * var(--ui)) calc(14px * var(--ui)) calc(4px * var(--ui));
+  color: var(--text); min-width: 0;
+}
+[data-theme="creme"] #queue-dash, [data-theme="bulletin"] #queue-dash,
+[data-theme="mono"] #queue-dash, [data-theme="overprint"] #queue-dash {
+  --qd-1: #257de0; --qd-2: #f47230; --qd-3: #00b894; --qd-4: #f2a600;
+  --qd-5: #ee7fac; --qd-6: #008a17; --qd-7: #6a4ce2; --qd-8: #ec4647;
+  --qd-k1: #0e3d7e; --qd-k2: #1b64be; --qd-k3: #338ced; --qd-k4: #6aabf1;
+}
+#queue-dash[hidden], .offline-mode #queue-dash { display: none; }
+
+/* ── The four figures, which are the tabs ── */
+.qd-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(6px * var(--ui)); }
+.qd-tab {
+  background: none; border: 0; border-top: calc(2px * var(--ui)) solid var(--border);
+  padding: calc(5px * var(--ui)) 0 calc(4px * var(--ui)); text-align: left; cursor: pointer;
+  color: var(--muted); font-family: var(--font); min-width: 0; transition: color .15s, border-color .15s;
+}
+.qd-tab b {
+  display: block; font-size: var(--t-body-l); line-height: 1.15; font-weight: 700;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.qd-tab span {
+  display: block; font-size: var(--t-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.qd-tab:hover, .qd-tab.active { color: var(--text); }
+.qd-tab.active { border-top-color: var(--accent); }
+
+/* ── The dots ── */
+.qd-dots { position: relative; margin-top: calc(8px * var(--ui)); cursor: pointer; transition: height .35s ease; }
+.qd-dot, .qd-ring { position: absolute; left: 0; top: 0; width: var(--cell); height: var(--cell); }
+.qd-dot { transition: transform .55s cubic-bezier(.3, .8, .3, 1); }
+.qd-dot::before, .qd-ring::before {
+  content: ''; position: absolute; inset: 14%; border-radius: 50%;
+  transition: transform .4s cubic-bezier(.3, 1.5, .5, 1), background-color .3s, opacity .3s;
+}
+.qd-dot::before { background: var(--c); }
+.qd-dot.entering { transition: none; }
+.qd-dot.entering::before { transform: scale(0); }
+.qd-dot.past::before { opacity: .3; }                /* already behind the one playing */
+.qd-dot.now::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(1.5px * var(--ui)) solid var(--text);
+}
+.qd-ring::before { border: 1px solid var(--muted); opacity: .55; }
+
+/* ── The bar ── */
+.qd-bar { display: flex; gap: 2px; height: calc(6px * var(--ui)); margin-top: calc(8px * var(--ui)); }
+.qd-bar i { flex: 0 1 0; min-width: 2px; border-radius: calc(2px * var(--ui)); transition: flex-grow .5s ease, background-color .3s; }
+
+/* ── Legend, or the steps of a fill. Its lines are kept so that neither pushes
+      the matrix down when it takes the other's place. ── */
+.qd-detail {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: calc(3px * var(--ui)) calc(12px * var(--ui));
+  margin-top: calc(7px * var(--ui)); min-height: calc(35px * var(--ui)); font-size: var(--t-label); line-height: calc(16px * var(--ui));
+}
+.qd-key { display: inline-flex; align-items: center; gap: calc(5px * var(--ui)); min-width: 0; max-width: 100%; }
+.qd-key i { width: calc(8px * var(--ui)); height: calc(8px * var(--ui)); border-radius: 50%; flex: none; }
+.qd-key em {
+  font-style: normal; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: calc(150px * var(--ui));
+}
+.qd-key b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.filling .qd-key { opacity: .7; }
+.filling .qd-key.live { opacity: 1; }
+.filling .qd-key.live em { text-decoration: underline; text-decoration-color: var(--accent);
+  text-decoration-thickness: calc(2px * var(--ui)); text-underline-offset: calc(3px * var(--ui)); }
+.qd-line {
+  font-size: var(--t-label); line-height: calc(16px * var(--ui)); min-height: calc(16px * var(--ui));
+  margin-top: calc(3px * var(--ui)); color: var(--text); opacity: .75;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+
+/* A phone wraps the same words over three lines. */
+@media (max-width: 699px) { .qd-detail { min-height: calc(54px * var(--ui)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .qd-dots, .qd-dot, .qd-dot::before, .qd-bar i { transition: none; }
+}

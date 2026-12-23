@@ -6,6 +6,7 @@ from o2m_core import virtualbox
 from o2m_core import boxdirectives as bdir
 from o2m_core import webmedia
 from o2m_core import tvcast
+from o2m_core import fillprogress
 from o2m_core import spotifyauth
 from o2m_core.o2mtomopidy import O2mToMopidy
 from o2m_core.spotifyhandler import SpotifyHandler, SpotifyRateLimited
@@ -864,6 +865,24 @@ if __name__ == "__main__":
                             'included': o2mHandler.included_box_uids(),
                             'tv': tv,
                             'busy': o2mHandler.is_filling()})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @api.route('/api/fill_progress')
+    def api_fill_progress():
+        """What the running fill is doing (o2m_core/fillprogress.py): memory only,
+        neither the database nor Mopidy, so it answers during the fill."""
+        from flask import jsonify
+        return jsonify(o2mHandler.progress.snapshot())
+
+    @api.route('/api/queue_stats')
+    def api_queue_stats():
+        """What the queue is made of, one row per entry: status, source, last play,
+        popularity, length. Read by the page's dashboard."""
+        from flask import jsonify
+        import datetime
+        try:
+            return jsonify(fillprogress.queue_rows(o2mHandler, datetime.datetime.utcnow()))
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 

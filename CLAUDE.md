@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -2779,6 +2779,29 @@ other interface live. Measured: a remote ALL takes ~35 s, past the box lock's ol
   never waits: that queue is the device's own.
 - `GET /api/genres` — genre list with track counts
 - `GET /mood` — mood UI (served from `o2m/static/mood.html`)
+
+## The queue's dashboard
+
+Head of the Mood section (`static/queuedash.js` + `queuedash.css`, 2026-12-23): one dot
+per queue entry, and four figures that are also the tabs — new, sources, unplayed, time to
+come — each sorting and colouring the same dots, the bar and the legend. On by default,
+Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
+
+- **During a fill it shows the fill's own journal**: the places still to fill as rings, and
+  box, ingredient, candidates weighed, tracks kept. `FillProgress` (`o2m_core/fillprogress.py`)
+  is fed from `filling()`, `one_box_changed`, the AUTO buckets, each box line, `_selection_pool`
+  and `add_tracks`. **Every figure is one the fill handled**: nothing moves to look busy.
+- **It records only a thread that is inside a fill**: `capture_fill` runs the same code to
+  resolve a box for a device, and must not show.
+- **Two endpoints on purpose.** `/api/fill_progress` is memory only, polled every 700 ms
+  during a fill; `/api/queue_stats` asks Mopidy, which is what a fill keeps busy, one request
+  at a time and only when the tracklist moved.
+- **It asks only while visible** (IntersectionObserver): a closed phone section and the Basic
+  view cost nothing.
+- **Never played = `read_count` 0**, not a missing date: `last_read_date` is stamped when
+  the row is opened (66,800 rows here have one and no play).
+- **Colours** are one slot per entity, in the order checked for colour blindness on the
+  themes' four grounds; the legend says every figure in words, four light slots being under 3:1.
 
 ## Track rows: one renderer, one gesture set
 

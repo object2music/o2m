@@ -26,6 +26,8 @@
 <!-- Object mosaic (albums / artists in the Boxes column). Head-loaded like the
      marks library: init() below runs synchronously and calls OBJGRID.init(). -->
 <script src="/static/objgrid.js"></script>
+<!-- The queue's dashboard, head of the Mood section. -->
+<script src="/static/queuedash.js"></script>
 <script src="/static/offsubs.js"></script>
 <script>
   /* Applique le thème avant le rendu pour éviter le flash.
@@ -62,6 +64,7 @@
 <!-- The Boxes column's two mosaic views. Its own component file rather than a
      section of mood.css; loaded after it, so it wins on equal specificity. -->
 <link rel="stylesheet" href="/static/objgrid.css">
+<link rel="stylesheet" href="/static/queuedash.css">
 </head>
 <body>
 
@@ -623,6 +626,7 @@ function setServerBusy(on, askedAt = performance.now()) {
 function paintBusy() {
   const busy = mixBusy || serverBusy;
   document.body.classList.toggle('mix-busy', busy);
+  if (typeof QDASH !== 'undefined') QDASH.setBusy(busy);
   document.querySelectorAll('#basic-all').forEach(b => { b.disabled = busy; });
   // Skip, previous and clear are really disabled, not only dimmed: a dimmed
   // button still read as available. Offline the queue is the device's own and
@@ -1420,6 +1424,17 @@ function renderSettings() {
       </div>
     </div>
     <div class="set-sec">
+      <div class="set-sec-h">Queue dashboard</div>
+      <div class="set-note">The dots and figures at the head of the Mood section: what the
+        queue is made of, and what a fill is doing while it runs. Stored in this browser.</div>
+      <div class="set-row">
+        <select id="queue-dash-on" class="set-select">
+          <option value="1"${typeof QDASH !== 'undefined' && QDASH.on ? ' selected' : ''}>Shown</option>
+          <option value="0"${typeof QDASH !== 'undefined' && QDASH.on ? '' : ' selected'}>Hidden</option>
+        </select>
+      </div>
+    </div>
+    <div class="set-sec">
       <div class="set-sec-h">Maintenance</div>
       <div class="set-note">Enrichment runs on its own in the background; these force a pass
         now. Clearing today's history removes this day's plays from the stats.</div>
@@ -1529,6 +1544,9 @@ function renderSettings() {
     try { localStorage.setItem(MARK_KEY, b.dataset.markSet); } catch (e) {}
     applyMark(); renderSettings();
   }));
+  body.querySelector('#queue-dash-on')?.addEventListener('change', (e) => {
+    if (typeof QDASH !== 'undefined') QDASH.setOn(e.target.value === '1');
+  });
   body.querySelector('#og-all-active')?.addEventListener('change', (e) => {
     if (typeof OBJGRID !== 'undefined') OBJGRID.setShowAll(e.target.value === '1');
   });
@@ -2385,6 +2403,7 @@ function renderTracklist(tracks, activeTlid) {
   currentTracklistLength = tracks.length;
 
   const sig = tracks.map(({tlid, track}) => tlid + ':' + (track?.uri || '')).join('|');
+  if (typeof QDASH !== 'undefined') QDASH.note(sig + '@' + activeTlid);
   if (sig === lastTracklistSig) {
     // Same list — at most the current row changed. No wipe, no re-fetch.
     updateCurrentRow(wrap, activeTlid);
@@ -11133,6 +11152,7 @@ async function init() {
   await loadBoxes();
   // Guarded: a failed asset load must not take the rest of init() down with it.
   if (typeof OBJGRID !== 'undefined') OBJGRID.init();   // static/objgrid.js
+  if (typeof QDASH !== 'undefined') QDASH.mount();      // static/queuedash.js
   // Laisse au WS le temps de s'ouvrir (≤300ms) → préfère WS sur HTTP mais ne bloque plus longtemps
   await Promise.race([wsReady, new Promise(r => setTimeout(r, 300))]);
   await refreshNowPlaying();
