@@ -1244,7 +1244,7 @@ Other points worth knowing:
   `state` against the current classes: measuring is what forces a layout flush,
   and `paint` runs on a 10s poll that usually has nothing to report.
   `prefers-reduced-motion` skips the whole thing.
-- **Settings → Boxes column → "Every view shows all that is on"** (per device,
+- **Settings → Appearance → Boxes column → "All that is on"** (per device,
   `o2m-og-all-active`) heads each mosaic with the active items of the OTHER kinds
   too — boxes, albums, artists, tags side by side — as tiles of their own kind
   (`og-foreign`, `foreignRows` in `objgrid.js`), which toggle and open like at
@@ -2210,7 +2210,7 @@ Two consequences to keep in mind:
 
 ### Device side (`o2m/static/mood.html`)
 - **A copy in a real folder** (Chrome / Edge, HTTPS only — the File System Access
-  API): Settings → Offline → *Copy to a folder*. Every file downloaded is also
+  API): Settings → Storage → *Copy to a folder*. Every file downloaded is also
   written there as a plain audio file (`offDirWrite`, `Artist - Title.ext`); the
   folder handle sits in its own IndexedDB (`o2m-offline-dir`). A COPY, best
   effort: the player never reads it and a failed write never fails a download.
@@ -2229,7 +2229,7 @@ Two consequences to keep in mind:
 - **Blobs in IndexedDB, not the Cache API**: Cache needs a secure context and the dev
   instances are served over plain HTTP, so the feature would have been untestable exactly
   where it is developed. Metadata (the inventory) sits in `localStorage`.
-- **Where the bytes actually are**, shown in Settings → Offline → *Where it is stored*
+- **Where the bytes actually are**, shown in Settings → Storage
   (`offFillStorage`, `GET /api/offline/storage`). On the device: IndexedDB `o2m-offline`,
   store `audio`, plus the browser's own `storage.estimate()`. A page **cannot choose or
   move** that location, so the UI says so instead of offering a path picker; the two real
@@ -2321,8 +2321,8 @@ genuinely fresh start, to skip the pre-roll). Offline mirrors all of it:
   (`at !== syncedAt`). Re-sending an unchanged position on every reconnection would quietly
   inflate `read_count`.
 - **They are readable.** Both stores are plain `localStorage`, which is nowhere a person
-  can look, so Settings → Offline lists them: how many plays are waiting, how many
-  bookmarks exist and how many are unsent, and — under *What is waiting to be sent* — the
+  can look, so Settings → Storage → *Offline listening* counts them: how many plays are waiting, how many
+  bookmarks exist and how many are unsent, and — under *See the list* — the
   records themselves, each with its track, its position as a percentage and its timestamp.
 - **Resume is spoken-only**, like `_is_spoken_uri` guards it on the server. Measured on a
   real row: a music track played to the end carries `read_position == its own duration`, so
@@ -2360,7 +2360,7 @@ for a pause. A staleness check (2 s) drops a timer that fires on resume, and the
 action cancels one still waiting.
 
 ### Box subscriptions: a device keeps chosen boxes ready
-Settings → Offline → *Box subscriptions* (per device, off by default) shows *Keep on
+Settings → Listening → *Box subscriptions* (per device, off by default) shows *Keep on
 this device* on a box's page. It all lives on the device: the decisions in
 `static/offsubs.js` (pure, `node --test o2m/static/test_offsubs.js`), their storage and
 network in `mood.html` (`offSubs*`), and the server only answers what a box holds
@@ -2827,6 +2827,21 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   ink (Mono, Bulletin2).
 - **A row is made of real squares** (`layoutRows`), rounded, spaced by about a tenth of
   their side: under 9px they take a second line rather than shrink, up to 31px a row.
+
+## Settings: four sections, choices that show what they give
+
+`static/settings.js` + `settings.css` (2026-12-23), out of `mood.html`. One sheet, four tabs,
+one section on screen at a time: **Appearance** (theme, background and logo, queue
+dashboard, boxes column), **Listening** (track selection, offline downloads, box
+subscriptions), **Storage** (this device, copy to a folder, offline listening, the server),
+**Maintenance** (moods and genres, today's history). A new setting goes under one of them.
+
+- **It only presents**: what a choice does stays with its feature, `ST_SET` calls it.
+- **A choice with a look is a tile** (`stTile`), not a select: a theme's miniature is drawn by
+  its own tokens (`data-theme` on the tile), the dashboard's palettes are read off `#queue-dash`.
+- **Everything is per device**; a block that acts on the server carries the mark `Everyone`.
+- **Background shows in Bulletin and Bulletin2 only, Logo in Bulletin only**: elsewhere they
+  do nothing (Bulletin2 takes its mark's colours from the picture).
 
 ## Track rows: one renderer, one gesture set
 

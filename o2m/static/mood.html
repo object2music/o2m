@@ -28,6 +28,7 @@
 <script src="/static/objgrid.js"></script>
 <!-- The queue's dashboard, head of the Mood section. -->
 <script src="/static/queuedash.js"></script>
+<script src="/static/settings.js"></script>
 <script src="/static/offsubs.js"></script>
 <script>
   /* Applique le thème avant le rendu pour éviter le flash.
@@ -65,6 +66,7 @@
      section of mood.css; loaded after it, so it wins on equal specificity. -->
 <link rel="stylesheet" href="/static/objgrid.css">
 <link rel="stylesheet" href="/static/queuedash.css">
+<link rel="stylesheet" href="/static/settings.css">
 </head>
 <body>
 
@@ -418,7 +420,7 @@
 <!-- Playback pairing, same modal as the welcome flow (filled by openPairingModal) -->
 <div id="pairing"><div class="wc-card"><div class="wc-body"></div></div></div>
 
-<!-- Settings (filled by renderSettings) -->
+<!-- Settings (settings.js) -->
 <div id="settings"><div class="wc-card"><div class="wc-body"></div></div></div>
 
 <div id="matrix-tooltip">
@@ -1358,274 +1360,6 @@ function tuneBasicBackdrop(url) {
       `rgba(${Math.round(ground[0])},${Math.round(ground[1])},${Math.round(ground[2])},${alpha})`);
   };
   img.src = url;
-}
-
-/* ── Settings ────────────────────────────────────────────────────────────────
-   A surface, not a sequence: it reuses the welcome flow's sheet chrome (.wc-card,
-   setSheet, the shared backdrop) and none of its step machinery — a settings screen
-   is opened at the item you want, not walked through from step 1.
-   Sections are meant to be added below; the background is the first one. */
-function openSettings() { renderSettings(); setSheet('settings', true); }
-
-function renderSettings() {
-  const body = document.querySelector('#settings .wc-body');
-  if (!body) return;
-  const cur = basicBgChoice();
-  const custom = _lsGet(BASIC_BG_DATA);
-  const tile = (val, label, css) =>
-    `<button class="set-bg${cur === val ? ' sel' : ''}" data-bg="${objEsc(val)}" style="${css}" title="${objEsc(label)}">
-       <span class="set-bg-tag">${objEsc(label)}</span></button>`;
-  const pretty = n => n.replace(/^wave-/, '').replace(/\.jpg$/, '').replace(/-/g, ' ');
-  const mk = markChoice();
-  const markTile = (val, label, [a, b]) =>
-    `<button class="set-mark${mk === val ? ' sel' : ''}" data-mark-set="${objEsc(val)}"
-       style="--ma:${a};--mb:${b}" title="${objEsc(label)}"><i></i><span>${objEsc(label)}</span></button>`;
-  body.innerHTML = `
-    ${sheetHead('Settings')}
-    <div class="set-sec">
-      <div class="set-sec-h">Basic background</div>
-      <div class="set-note">Behind the Basic dashboard, in the Bulletin theme. Stored in this
-        browser only, so each device can have its own. Your picture is resized before it is
-        stored and never leaves the device.</div>
-      <div class="set-bgs" id="set-bgs">
-        ${tile('', 'Random', '')}
-        ${BASIC_BGS.map(n => tile('/static/basic-bg/' + n, pretty(n),
-            `background-image:url('/static/basic-bg/${n}')`)).join('')}
-        ${custom ? tile('custom', 'Yours', `background-image:url('${custom}')`) : ''}
-      </div>
-      <div class="set-row">
-        <label class="wc-btn" for="set-bg-file">Upload a picture…</label>
-        <input id="set-bg-file" type="file" accept="image/*" hidden>
-        ${custom ? '<button class="wc-skip" id="set-bg-clear" style="margin:0">Remove mine</button>' : ''}
-      </div>
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Mark</div>
-      <div class="set-note">The O2M logo is two ramps, an ink half and an accent half.
-        These re-cut them from a background's own pair so the logo and the picture stop
-        reading as two brands. Bulletin only; every other theme keeps its own.</div>
-      <div class="set-marks" id="set-marks">
-        ${markTile('', 'Follow', MARK_SWATCH[resolvedMark()])}
-        ${markTile('original', 'Original', MARK_SWATCH.original)}
-        ${MARK_PALETTES.map(k => markTile(k, k.replace('-', ' '), MARK_SWATCH[k])).join('')}
-      </div>
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Boxes column</div>
-      <div class="set-note">What each view of the column puts at its head. By default a
-        view shows only what is on among its own kind; the other choice heads every view
-        with everything that is on — boxes, albums, artists and tags side by side — so
-        the column says what is playing whichever tab is open. Stored in this browser.</div>
-      <div class="set-row">
-        <select id="og-all-active" class="set-select">
-          <option value="0"${typeof OBJGRID !== 'undefined' && OBJGRID.showAll ? '' : ' selected'}>Each view shows its own</option>
-          <option value="1"${typeof OBJGRID !== 'undefined' && OBJGRID.showAll ? ' selected' : ''}>Every view shows all that is on</option>
-        </select>
-      </div>
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Queue dashboard</div>
-      <div class="set-note">What the queue is made of, at the head of the Mood section, and
-        what a fill is doing while it runs. Dots show one reading at a time; Rows of squares
-        show status, type, played before and time together, each row the whole queue; joined, the legends are underneath.
-        In accent and grey, the accent is what is new to you, grey what you know. Stored in this browser.</div>
-      <div class="set-row">
-        <select id="queue-dash-view" class="set-select">
-          ${[['1', 'Dots'], ['rows', 'Rows of squares'], ['stack', 'Rows of squares, joined'], ['0', 'Hidden']].map(([v, l]) =>
-            `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.view === v ? ' selected' : ''}>${l}</option>`).join('')}
-        </select>
-        <select id="queue-dash-colours" class="set-select" aria-label="Colours of the rows">
-          ${[['hues', 'Rows: one colour each'], ['heat', 'Rows: one colour for all, in shades'], ['ink', "Rows: the theme's accent and grey"]].map(([v, l]) =>
-            `<option value="${v}"${typeof QDASH !== 'undefined' && QDASH.colours === v ? ' selected' : ''}>${l}</option>`).join('')}
-        </select>
-      </div>
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Maintenance</div>
-      <div class="set-note">Enrichment runs on its own in the background; these force a pass
-        now. Clearing today's history removes this day's plays from the stats.</div>
-      <div class="set-row set-actions">
-        <button class="wc-btn" id="set-warm-moods">Warmup moods</button>
-        <button class="wc-btn" id="set-warm-genres">Warmup genres</button>
-        <button class="wc-btn" id="set-warm-retry">Warmup retry</button>
-        <button class="wc-btn" id="set-clear-today">Clear today's history</button>
-      </div>
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Offline</div>
-      <div class="set-note">How much audio this device may keep so it can play without
-        the server. Stored in this browser, so each device has its own allowance.
-        Podcasts and news are always downloadable; a Spotify track only once the server
-        has fetched a file for it — asking for one queues that, and it lands minutes later.</div>
-      <div class="set-row">
-        <select id="off-quota" class="set-select">
-          ${[256, 512, 1024, 2048, 4096, 8192].map(v =>
-            `<option value="${v}"${offQuotaMB() === v ? ' selected' : ''}>${v >= 1024 ? (v / 1024) + ' GB' : v + ' MB'}</option>`).join('')}
-        </select>
-        <span class="set-note" id="off-usage" style="margin:0">${offSizeText(offUsed())} used · ${Object.keys(offInv()).length} tracks</span>
-      </div>
-      <div class="set-row set-actions">
-        <button class="wc-btn" id="off-dl-now">Download the tracklist</button>
-        <button class="wc-btn" id="off-clear">Clear downloads</button>
-      </div>
-      <div class="set-sub-h">Box subscriptions</div>
-      <div class="set-note">Keep chosen boxes on this device, ready before you go offline.
-        They share 75% of the allowance above; the tracklist keeps the rest. Filled
-        over Wi-Fi while this page is open: after leaving offline, otherwise about once a
-        week. What you heard offline makes way for something new.</div>
-      <div class="set-row">
-        <select id="off-subs-on" class="set-select">
-          <option value="0"${offSubsOn() ? '' : ' selected'}>Off</option>
-          <option value="1"${offSubsOn() ? ' selected' : ''}>On: subscribe from a box's page</option>
-        </select>
-      </div>
-      <div class="set-store" id="off-subs-list"></div>
-      <div class="set-row set-actions" id="off-subs-actions"${offSubsActive() ? '' : ' hidden'}>
-        <button class="wc-btn" id="off-subs-now">Refresh now</button>
-      </div>
-      <div class="set-sub-h">Where it is stored</div>
-      <div class="set-store" id="off-store">
-        <div class="set-store-row">
-          <span class="set-store-k">On this device</span>
-          <span class="set-store-v" id="off-store-device">…</span>
-        </div>
-        <div class="set-store-row">
-          <span class="set-store-k">On the server</span>
-          <span class="set-store-v" id="off-store-server">…</span>
-        </div>
-        <div class="set-store-row">
-          <span class="set-store-k">Pending stats</span>
-          <span class="set-store-v" id="off-store-stats">…</span>
-        </div>
-      </div>
-      <details class="set-details" id="off-stats-details">
-        <summary>What is waiting to be sent</summary>
-        <div class="set-store-v" id="off-stats-list"></div>
-      </details>
-      <div class="set-note" id="off-store-note">The browser chooses where its own database
-        lives and a page cannot move it — the allowance above is the control you have over
-        it. The server folder is set by the spotdl service and needs a container restart to
-        change.</div>
-      <div class="set-row set-actions">
-        <button class="wc-btn" id="off-persist">Keep when storage runs low</button>
-      </div>
-      <div class="set-sub-h">Copy to a folder</div>
-      <div class="set-note" id="off-dir-note">${offDirSupported()
-        ? 'Every file downloaded is also written to a folder of this computer, as a plain audio file any player or the file manager can open. A copy: offline playback does not need it, and clearing the downloads leaves it there.'
-        : offDirWhyNot() + ' The downloads stay playable offline either way.'}</div>
-      ${offDirSupported() ? `<div class="set-row set-actions">
-        <button class="wc-btn" id="off-dir-pick">Choose a folder</button>
-        <button class="wc-btn" id="off-dir-reconnect" hidden>Reconnect the folder</button>
-        <button class="wc-btn" id="off-dir-stop" hidden>Stop copying</button>
-        <span class="set-note" id="off-dir-state" style="margin:0"></span>
-      </div>` : ''}
-    </div>
-    <div class="set-sec">
-      <div class="set-sec-h">Selection</div>
-      <div class="set-note">Which sampler picks tracks when a box is tapped (A/B test).
-        Hybrid is the default.</div>
-      <div class="set-row">
-        <select id="pick-mode" class="set-select" onchange="setPickMode(this.value)">
-          <option value="hybrid">Hybrid (P0)</option>
-          <option value="temp">Temp (P1)</option>
-          <option value="band">Band (P2)</option>
-        </select>
-      </div>
-    </div>
-`;
-
-  body.querySelectorAll('.set-bg').forEach(b => b.addEventListener('click', () => {
-    try { localStorage.setItem(BASIC_BG_KEY, b.dataset.bg); } catch (e) {}
-    initBasicBackground(); renderSettings();
-  }));
-  document.getElementById('set-bg-file')?.addEventListener('change', e => {
-    _setBgUpload(e.target.files && e.target.files[0]);
-    e.target.value = '';   // so re-picking the same file fires change again
-  });
-  document.getElementById('set-bg-clear')?.addEventListener('click', () => {
-    try { localStorage.removeItem(BASIC_BG_DATA); localStorage.setItem(BASIC_BG_KEY, ''); } catch (e) {}
-    initBasicBackground(); renderSettings(); setFeedback('Background reset');
-  });
-  body.querySelectorAll('.set-mark').forEach(b => b.addEventListener('click', () => {
-    try { localStorage.setItem(MARK_KEY, b.dataset.markSet); } catch (e) {}
-    applyMark(); renderSettings();
-  }));
-  body.querySelector('#queue-dash-view')?.addEventListener('change', (e) => {
-    if (typeof QDASH !== 'undefined') QDASH.setView(e.target.value);
-  });
-  body.querySelector('#queue-dash-colours')?.addEventListener('change', (e) => {
-    if (typeof QDASH !== 'undefined') QDASH.setColours(e.target.value);
-  });
-  body.querySelector('#og-all-active')?.addEventListener('change', (e) => {
-    if (typeof OBJGRID !== 'undefined') OBJGRID.setShowAll(e.target.value === '1');
-  });
-  body.querySelector('#off-quota')?.addEventListener('change', (e) => {
-    try { localStorage.setItem(OFF_QUOTA_KEY, String(parseInt(e.target.value, 10) || OFF_DEFAULT_QUOTA_MB)); } catch (_) {}
-    offSubsAsk();
-    offPaintToggle(); renderSettings();
-  });
-  body.querySelector('#off-subs-on')?.addEventListener('change', (e) => {
-    offSubsEnable(e.target.value === '1');
-    renderSettings();
-  });
-  body.querySelector('#off-subs-now')?.addEventListener('click', () => offSubsAsk());
-  offSubsPaintList();
-  body.querySelector('#off-dl-now')?.addEventListener('click', () => {
-    offSync((matrixTlItems || []).slice(), { retry: true }).then(renderSettings);
-  });
-  body.querySelector('#off-clear')?.addEventListener('click', async () => {
-    await offClearAll();
-    setFeedback('Offline downloads cleared');
-    renderSettings();
-  });
-  const paintDir = async () => {
-    const st = body.querySelector('#off-dir-state');
-    if (!st) return;
-    const h = await offDirHandle(), ds = await offDirState();
-    st.textContent = !h ? 'No folder' : ds === 'granted' ? 'Copying to “' + h.name + '”'
-                   : '“' + h.name + '” — access lapsed, reconnect it';
-    body.querySelector('#off-dir-pick').textContent = h ? 'Change folder' : 'Choose a folder';
-    body.querySelector('#off-dir-reconnect').hidden = !h || ds === 'granted';
-    body.querySelector('#off-dir-stop').hidden = !h;
-  };
-  paintDir();
-  body.querySelector('#off-dir-pick')?.addEventListener('click', async () => {
-    let h;
-    try { h = await window.showDirectoryPicker({ id: 'o2m-offline', mode: 'readwrite', startIn: 'music' }); }
-    catch (e) { return; }   // cancelled
-    await offDirSet(h); paintDir();
-    const n = Object.keys(offInv()).length;
-    if (n) setFeedback('Copying ' + n + ' file' + (n === 1 ? '' : 's') + ' to “' + h.name + '”…');
-    const done = await offDirCopyAll();
-    setFeedback(done + ' file' + (done === 1 ? '' : 's') + ' in “' + h.name + '”');
-  });
-  body.querySelector('#off-dir-reconnect')?.addEventListener('click', async () => {
-    const h = await offDirHandle();
-    try { if (h && (await h.requestPermission({ mode: 'readwrite' })) === 'granted') setFeedback('Folder reconnected'); }
-    catch (e) {}
-    paintDir();
-  });
-  body.querySelector('#off-dir-stop')?.addEventListener('click', async () => {
-    await offDirSet(null); paintDir(); setFeedback('No longer copying to a folder');
-  });
-  body.querySelector('#off-persist')?.addEventListener('click', async () => {
-    // The one real lever over the device store: ask the browser not to evict it
-    // when the disk gets tight. It cannot be forced — Chrome grants it on
-    // engagement, Firefox prompts — so report what actually happened.
-    try {
-      if (await navigator.storage.persisted()) { setFeedback('Already kept under pressure'); return; }
-      const ok = await navigator.storage.persist();
-      setFeedback(ok ? 'The browser will keep these downloads'
-                     : 'The browser declined — it may evict them if storage runs low');
-    } catch (e) { setFeedback('This browser cannot pin storage'); }
-    offFillStorage();
-  });
-  offFillStorage();
-  document.getElementById('set-warm-moods')?.addEventListener('click', () => triggerWarmup('moods'));
-  document.getElementById('set-warm-genres')?.addEventListener('click', () => triggerWarmup('genres'));
-  document.getElementById('set-warm-retry')?.addEventListener('click', () => triggerWarmup('retry_sentinels'));
-  document.getElementById('set-clear-today')?.addEventListener('click', e => clearTodayHistory(e.currentTarget));
-  initPickMode();
 }
 
 /* An upload is downscaled and re-encoded through a canvas before being stored: a
@@ -8359,13 +8093,14 @@ async function setPickMode(mode) {
     setFeedback('Pick mode: ' + d.mode);
   } catch(e) { setFeedback('Pick mode error'); }
 }
-/* The select lives in the Settings sheet now, so this runs when that sheet is
-   rendered rather than at load time — the element does not exist before. */
+/* Lights the mode in use, when Settings → Listening is drawn. */
 async function initPickMode() {
   try {
     const d = await fetch(API + '/expand_pick_mode').then(r => r.json());
-    const sel = document.getElementById('pick-mode');
-    if (sel && d.mode) sel.value = d.mode;
+    document.querySelectorAll('#settings [data-set="pick"]').forEach(b => {
+      const on = b.dataset.val === d.mode;
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+    });
   } catch(e) {}
 }
 
@@ -9716,8 +9451,7 @@ async function offFillStorage() {
   const srv = document.getElementById('off-store-server');
   if (dev) {
     const n = Object.keys(offInv()).length;
-    let line = 'IndexedDB “' + OFF_DB + '” · store “' + OFF_STORE + '” — '
-             + n + ' track' + (n === 1 ? '' : 's') + ', ' + offSizeText(offUsed());
+    let line = n + ' item' + (n === 1 ? '' : 's') + ', ' + offSizeText(offUsed());
     try {
       const est = await navigator.storage.estimate();
       if (est && est.quota) {
@@ -9726,6 +9460,7 @@ async function offFillStorage() {
       }
       if (await navigator.storage.persisted()) line += ' · kept under pressure';
     } catch (e) { /* no Storage API: the first line still says what matters */ }
+    line += '\nIndexedDB “' + OFF_DB + '”, store “' + OFF_STORE + '”';
     dev.textContent = line;
   }
   // The intermediate stats — plays not yet sent, and the bookmarks. They live
@@ -9739,8 +9474,7 @@ async function offFillStorage() {
     const unsent = keys.filter(u => pos[u].at !== pos[u].syncedAt).length;
     st.textContent = plays.length + ' play' + (plays.length === 1 ? '' : 's')
       + ' waiting · ' + keys.length + ' bookmark' + (keys.length === 1 ? '' : 's')
-      + ' (' + unsent + ' not yet sent)'
-      + '\nlocalStorage “' + OFF_PLAYS_KEY + '” and “' + OFF_POS_KEY + '”';
+      + ' (' + unsent + ' not yet sent)';
     if (list) {
       const when = v => { try { return new Date(v).toLocaleString(); } catch (e) { return v; } };
       const nm = u => (offInv()[u] || {}).name || u;
@@ -9759,13 +9493,13 @@ async function offFillStorage() {
     try {
       const d = await fetch(API + '/offline/storage').then(r => r.json());
       const cap = d.cap_bytes
-        ? ' of ' + offSizeText(d.cap_bytes) + ' (' + d.cap_env_var + ')'
+        ? ' of ' + offSizeText(d.cap_bytes)
         : ' · no cap set';
-      srv.textContent = d.host_path + ' on the O2M machine'
-        + '\n' + d.cache_dir + ' inside the container'
-        + '\n' + d.files + ' files, ' + offSizeText(d.bytes || 0) + cap
+      srv.textContent = d.files + ' files, ' + offSizeText(d.bytes || 0) + cap
         + (d.registered != null ? ' · ' + d.registered + ' tracks registered' : '')
-        + '\nkept ' + d.retention_days + ' days · change the folder with ' + d.env_var;
+        + '\nKept ' + d.retention_days + ' days'
+        + '\n' + d.host_path + ' on the O2M machine, ' + d.cache_dir + ' in the container'
+        + '\nSet by ' + d.env_var + ' and ' + d.cap_env_var;
     } catch (e) { srv.textContent = 'unreachable'; }
   }
 }
@@ -10742,7 +10476,9 @@ function setupThemeSwitcher() {
   setupLyrics();
   document.querySelectorAll('.theme-chip').forEach(c =>
     c.addEventListener('click', () => applyTheme(c.dataset.themeSet)));
-  const current = document.documentElement.getAttribute('data-theme') || 'dark';
+  // The skin first: data-theme alone reads Bulletin2 as Bulletin, and saves it as such.
+  const { skin, theme } = document.documentElement.dataset;
+  const current = skin || theme || 'dark';
   applyTheme(current);
 }
 
