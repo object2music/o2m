@@ -1352,7 +1352,11 @@ if __name__ == "__main__":
             # order is the spine (it is the authority on what the channel holds
             # now), and the catalogued episodes it no longer lists — older ones,
             # possibly started — are kept after it rather than lost.
-            if offset == 0 and len(uris) < limit and source:
+            # Asked for every page, not the first alone: page 2 of a merged list is
+            # only right if the same merge made it — hence 50, the page's first
+            # page, whatever size the later ones are asked in.
+            total = db.count_episodes_by_channel(channel)
+            if total < (limit if offset == 0 else min(limit, 50)) and source:
                 try:
                     shows = o2mHandler.get_podcast_from_url(source) or []
                     live = [u for u in (getattr(r, 'uri', None) for r in shows) if u]
@@ -1383,6 +1387,7 @@ if __name__ == "__main__":
                         seen.add(k)
                         merged.append(cached_by_key.get(k, u))
                     uris = merged
+                    total = len(uris)
             more = len(uris) > offset + limit
             rows = []
             for u in uris[offset:offset + limit]:
@@ -1392,7 +1397,7 @@ if __name__ == "__main__":
                                       or u.split('#')[-1])[:200],
                              'sub': (getattr(t, 'published_at', None) or ''),
                              'image': ''})
-            return jsonify({'items': rows, 'has_more': more,
+            return jsonify({'items': rows, 'has_more': more, 'total': total,
                             'limit': limit, 'offset': offset})
         except Exception as e:
             return jsonify({'error': str(e)}), 500

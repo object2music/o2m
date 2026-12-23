@@ -2684,8 +2684,52 @@ function _watchMetaRows(node) {
   }
 }
 new MutationObserver(muts => {
-  for (const mu of muts) for (const n of mu.addedNodes) if (n.nodeType === 1) _watchMetaRows(n);
+  for (const mu of muts) for (const n of mu.addedNodes) if (n.nodeType === 1) { _watchMetaRows(n); _watchMore(n); }
 }).observe(document.body, { childList: true, subtree: true });
+
+/* ── Long lists: the next page loads by itself ───────────────────────────────
+   One "Load more" button at the foot of a paged list, pressed by an observer when
+   it comes near the bottom of the modal. The button stays a button: after a failed
+   request it is there to be tapped, and nothing retries behind the reader's back.
+   data-more names the loader (MORE_LOADERS): it answers false when the page could
+   not be read, and must check btn.isConnected before it writes — a page answered
+   after the view was left is dropped, state and rows together, so a view brought
+   back by ◂ asks for it again. A search is NOT paged this way: its next page adds
+   rows to every section, above the reader as well as below. */
+const MORE_PAGE = 50;
+const MORE_LOADERS = {};
+let _moreIO = null;
+const moreBtnHTML = kind =>
+  `<div class="search-more"><button type="button" class="wc-seg" data-more="${kind}">Load more</button></div>`;
+function _watchMore(node) {
+  const els = node.matches?.('[data-more]') ? [node] : (node.querySelectorAll?.('[data-more]') || []);
+  for (const b of els) _armMore(b);
+}
+function _armMore(btn) {
+  if (!('IntersectionObserver' in window)) return;
+  _moreIO = _moreIO || new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) { _moreIO.unobserve(e.target); pressMore(e.target); }
+  }, { root: document.getElementById('obj-panel'), rootMargin: '0px 0px 800px 0px' });
+  _moreIO.unobserve(btn);      // observing afresh is what makes it answer again
+  _moreIO.observe(btn);
+}
+async function pressMore(btn) {
+  if (btn._busy) return;
+  btn._busy = true; btn.disabled = true; btn.textContent = 'Loading…';
+  let ok = false;
+  try { ok = await MORE_LOADERS[btn.dataset.more]?.(btn); } catch (e) {}
+  btn._busy = false; btn.disabled = false; btn.textContent = 'Load more';
+  if (ok && btn.isConnected) _armMore(btn);
+}
+/* Adds a page of rows above the button, which leaves with the last page. */
+function appendMore(btn, html, hasMore) {
+  const foot = btn.closest('.search-more'), list = foot?.previousElementSibling;
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  const rows = t.content.querySelectorAll('.tl-item');
+  if (list) list.append(...rows);
+  if (!hasMore) foot?.remove();
+}
 
 async function refreshVolume() {
   // Offline the slider is the device's own volume, not the server's mixer.
@@ -3742,27 +3786,89 @@ async function podcastEpisodes(uri, offset, limit) {
       }).then(x => x.json());
       dates = (d && d.dates) || {};
     } catch (e) {}
-    return { rows: vids.map(t => ({ uri: t.uri, name: t.name || t.uri, sub: dates[t.uri] || t.date || '' })), hasMore: false };
+    return { rows: vids.map(t => ({ uri: t.uri, name: t.name || t.uri, sub: dates[t.uri] || t.date || '' })),
+             hasMore: found.length > (offset || 0) + vids.length, total: found.length, failed: !r };
   }
   const d = await _wcJson('/podcast_episodes?uri=' + encodeURIComponent(uri)
                           + '&limit=' + (limit || 50) + '&offset=' + (offset || 0));
-  return { rows: (d && d.items) || [], hasMore: !!(d && d.has_more) };
+  return { rows: (d && d.items) || [], hasMore: !!(d && d.has_more), failed: !d || !!d.error,
+           total: d && Number.isFinite(d.total) ? d.total : null };
 }
 // The open channel's episodes, newest first, and which way they are shown —
 // newest first unless this device asked otherwise from the ⋯ menu.
 let podcastEps = [];
 let podcastOldestFirst = (() => { try { return localStorage.getItem('o2m-pod-oldest') === '1'; } catch (e) { return false; } })();
+// Where that list stands: { uri, unit, offset, hasMore, total } — replaced, never
+// changed in place, a view banked by ◂ ▸ keeping the one it was drawn with.
+let podPage = null;
+function _podRows(list) {
+  return objRenderTracks(list.map(t => ({ uri: t.uri, name: t.name, length: t.length,
+                                          artists: [], index: t.index })), 'track');
+}
+/* An episode's number counts from the OLDEST, so it stays the same whichever way
+   the list is read — which takes the channel's total. A server that does not
+   answer it gives no number until the last page is in. */
+function _podNumber() {
+  const n = podPage.hasMore ? podPage.total : podcastEps.length;
+  podcastEps.forEach((e, i) => { e.index = n ? n - i : ''; });
+  const el = document.getElementById('obj-pod-count');
+  if (el) el.textContent = `${n || podcastEps.length + '+'} ${podPage.unit}${n === 1 ? '' : 's'}`;
+}
+// Adds a page to the list; returns the episodes that were not in it yet.
+function _podTake(got, limit) {
+  const have = new Set(podcastEps.map(e => e.uri));
+  // Newest first, whatever order the feed lists them in (a dateless episode goes
+  // after the dated ones and keeps its place among its kind: the sort is stable).
+  const fresh = got.rows.filter(r => !have.has(r.uri))
+    .map(r => ({ uri: r.uri, name: r.name, length: null, sub: r.sub }))
+    .sort((a, b) => (b.sub || '').localeCompare(a.sub || ''));
+  podcastEps = podcastEps.concat(fresh);
+  podPage = { ...podPage, offset: podPage.offset + limit, hasMore: got.hasMore,
+              total: got.total ?? podPage.total };
+  _podNumber();
+  return fresh;
+}
+/* Oldest first starts at the END of the listing, so it needs the whole of it.
+   Answers false when another view took over. */
+async function _podLoadAll() {
+  while (podPage?.hasMore) {
+    const at = podPage;
+    const got = await podcastEpisodes(at.uri, at.offset, 200);
+    if (podPage !== at) return false;
+    if (got.failed) break;
+    _podTake(got, 200);
+  }
+  return true;
+}
 function renderPodcastEps() {
   const box = document.getElementById('obj-pod-list');
   if (!box) return;
   const list = podcastOldestFirst ? [...podcastEps].reverse() : podcastEps;
   objSetActionUris(list.map(e => e.uri).filter(Boolean), objCurrentUri);
-  box.innerHTML = objRenderTracks(list.map(t => ({ uri: t.uri, name: t.name, length: t.length,
-                                                   artists: [], index: t.index })), 'track');
+  box.innerHTML = _podRows(list) + (podPage?.hasMore ? moreBtnHTML('pod') : '');
 }
-function togglePodcastOrder() {
+MORE_LOADERS.pod = async btn => {
+  const at = podPage;
+  if (podcastOldestFirst) {        // only here when the whole list could not be read
+    if (await _podLoadAll() && btn.isConnected && podPage !== at) renderPodcastEps();
+    return false;
+  }
+  const got = await podcastEpisodes(at.uri, at.offset, MORE_PAGE);
+  if (!btn.isConnected || podPage !== at) return true;
+  if (got.failed) return false;
+  const fresh = _podTake(got, MORE_PAGE);
+  objSetActionUris(podcastEps.map(e => e.uri).filter(Boolean), objCurrentUri);
+  appendMore(btn, fresh.length ? _podRows(fresh) : '', podPage.hasMore);
+  return true;
+};
+async function togglePodcastOrder() {
   podcastOldestFirst = !podcastOldestFirst;
   try { localStorage.setItem('o2m-pod-oldest', podcastOldestFirst ? '1' : '0'); } catch (e) {}
+  if (podcastOldestFirst && podPage?.hasMore) {
+    const box = document.getElementById('obj-pod-list');
+    if (box) box.innerHTML = '<div class="obj-loading">Loading every episode…</div>';
+    if (!await _podLoadAll()) return;
+  }
   renderPodcastEps();
 }
 async function openPodcast(uri, seed) {
@@ -3773,25 +3879,23 @@ async function openPodcast(uri, seed) {
   objSetActionUris([], uri);
   openObjPanel();
   objLoading();
+  const seq = _objViewSeq;
   try {
-    const [ep, cover] = await Promise.all([ podcastEpisodes(uri, 0, 50), objCover(uri) ]);
-    // Newest first, whatever order the feed lists them in (a dateless episode
-    // goes after the dated ones and keeps its place among its kind: the sort is stable).
-    const eps = ep.rows.map(r => ({ uri: r.uri, name: r.name, length: null, sub: r.sub }))
-      .sort((a, b) => (b.sub || '').localeCompare(a.sub || ''));
-    // An episode's number counts from the oldest, so it stays the same whichever
-    // way the list is read.
-    eps.forEach((e, i) => { e.index = eps.length - i; });
-    podcastEps = eps;
+    const [ep, cover] = await Promise.all([ podcastEpisodes(uri, 0, MORE_PAGE), objCover(uri) ]);
+    if (seq !== _objViewSeq) return;       // another view was opened meanwhile
+    podcastEps = [];
+    podPage = { uri, unit: what === 'YouTube' ? 'video' : 'episode', offset: 0, hasMore: true, total: null };
+    _podTake(ep, MORE_PAGE);
+    if (podcastOldestFirst && (!await _podLoadAll() || seq !== _objViewSeq)) return;
     const coverHtml = objCoverHTML(cover, uri);
-    const unit = what === 'YouTube' ? 'video' : 'episode';
     let html = `<div class="obj-hero">${coverHtml}<div class="obj-meta"><b>${objEsc(seed?.name || what)}</b>`
-      + `<span>${eps.length} ${unit}${eps.length === 1 ? '' : 's'}</span>`
+      + `<span id="obj-pod-count"></span>`
       + sourceSecondsHTML('ad_skip_s', 'label')
       + sourceSecondsHTML('volume_boost_pct', 'label')
       + `</div></div>`;
     html += '<div id="obj-pod-list"></div>';
     objBody().innerHTML = html;
+    _podNumber();
     renderPodcastEps();
     channelAdSkipField(uri, seed?.name || '');
   } catch (e) { objBody().innerHTML = '<div class="obj-empty">Could not load podcast.</div>'; }
@@ -3923,11 +4027,14 @@ async function openObjActions(btn) {
   // "One at random" is what a channel of 400 episodes is usually for.
   // Offline, "one at random" draws among what the device holds of it.
   const _randPool = OFF.on ? objCurrentPlayUris.filter(offHeldKey) : objCurrentPlayUris;
+  // A channel grows as it is scrolled: what it queues stays its first page.
+  const _playUris = document.getElementById('obj-pod-list')
+    ? objCurrentPlayUris.slice(0, MORE_PAGE) : objCurrentPlayUris;
   if (objCurrentPlayUris.length) {
     items.push({ label: 'Play now', icon: ICON_PLAYNOW,
-                 action: () => playNow(objCurrentPlayUris) });
+                 action: () => playNow(_playUris) });
     items.push({ label: 'Play next', icon: ICON_PLAYNEXT,
-                 action: () => playNext(objCurrentPlayUris) });
+                 action: () => playNext(_playUris) });
     if (_randPool.length > 1)
       items.push({ label: 'Play one at random', icon: ICON_SHUFFLE,
                    action: () => playNow([_randPool[
@@ -5593,14 +5700,20 @@ function _objSnap() {
     playUris: objCurrentPlayUris.slice(),
     ownUri: objCurrentUri,
     podEps: podcastEps,      // what the ⋯ menu's order toggle re-renders
+    podPage, browse: _browseState, search: _searchState,   // where each paged list stands
+    top: document.getElementById('obj-panel').scrollTop,
   };
 }
 function _objApply(s) {
   _objRestoring = true;
+  _objViewSeq++;      // an answer still on its way was for the view being left
   objSetHead(s.kind, s.title, s.sub);
   objBody().innerHTML = s.html;
   objSetActionUris(s.playUris, s.ownUri);
   podcastEps = s.podEps || [];
+  podPage = s.podPage || null;
+  _browseState = s.browse || null;
+  _searchState = s.search || null;
   _objRestoring = false;
   _objUpdateNav();
   // A restored track view carries an inert body (innerHTML only) → re-wire it.
@@ -5626,6 +5739,8 @@ function _objApply(s) {
       openBox(uid);   // a different box was edited since → reload this one fresh
     }
   }
+  // Back to the row one left: a list several pages long is a place, not a view.
+  document.getElementById('obj-panel').scrollTop = s.top || 0;
 }
 function _objUpdateNav() {
   // The wizard drives its own sequence with Back/Next at the bottom; the modal's
@@ -5644,6 +5759,8 @@ function objNavTo() {
     _objBack.push(_objSnap());
     _objFwd.length = 0;
   }
+  _objViewSeq++;
+  document.getElementById('obj-panel').scrollTop = 0;   // a new view starts at its top
   _objUpdateNav();
 }
 function objBackNav() { if (_objBack.length) { _objFwd.push(_objSnap()); _objApply(_objBack.pop()); } }
@@ -5759,7 +5876,7 @@ function objRenderTracks(tracks, kind = '', placeholder = false) {
     const statusHtml = (t.uri && kind !== 'radio') ? trackMetaRowHTML(t, t.uri)
                      : (trackMetaHTML(t) ? trackMetaRowHTML(t) : '');
     const inner = trackRowInnerHTML({
-      indexLabel: String(t.index ?? (i + 1)).padStart(2, '0'),
+      indexLabel: t.index === '' ? '' : String(t.index ?? (i + 1)).padStart(2, '0'),
       name: t.name,
       artists: t.artists || [],
       uri: t.uri,
@@ -7334,10 +7451,12 @@ async function _wcRunSearch(q) {
    either — it is a pattern that refills — so the Browse modal has no use for it. */
 async function browseFetch(node, opts) {
   const off = (opts && opts.offset) || 0;
-  const lim = (opts && opts.limit) || 50;
+  const lim = (opts && opts.limit) || MORE_PAGE;
+  // `failed` is not `no more`: a page that could not be read must not end the list.
   if (node === 'playlists' || node === 'albums' || node === 'artists') {
-    const d = await _wcJson('/library_browse?kind=' + node);
+    const d = await _wcJson('/library_browse?kind=' + node + '&limit=' + lim + '&offset=' + off);
     return { rows: _wcDirRows((d && d.items) || []),
+             hasMore: !!(d && d.has_more), failed: !d || !!d.error,
              kind: node === 'playlists' ? 'playlist' : (node === 'albums' ? 'album' : 'artist'),
              empty: 'Nothing cached yet — use Search instead.' };
   }
@@ -7350,7 +7469,7 @@ async function browseFetch(node, opts) {
     // an episode 'track' all along; these two nodes had drifted from it.
     return { rows: _wcDirRows((d && d.items) || []),
              kind: 'track',
-             hasMore: !!(d && d.has_more),
+             hasMore: !!(d && d.has_more), failed: !d || !!d.error,
              empty: node === 'favorites'
                ? 'No favourite tracks yet.'
                : 'No favourite episodes yet — tap the heart on one while it plays.' };
@@ -7358,7 +7477,7 @@ async function browseFetch(node, opts) {
   if (node === 'podrecent') {
     const d = await _wcJson('/library_browse?kind=podrecent&limit=' + lim + '&offset=' + off);
     return { rows: _wcDirRows((d && d.items) || []), kind: 'track',   // episodes, see above
-             hasMore: !!(d && d.has_more),
+             hasMore: !!(d && d.has_more), failed: !d || !!d.error,
              empty: 'Nothing listened to yet.' };
   }
   if (node === 'podchannels') {
@@ -7399,6 +7518,8 @@ async function browseFetch(node, opts) {
   return null;
 }
 
+let _wcBrowseState = null;   // the panel's own place in a paged list (see browseMore)
+MORE_LOADERS.wc = btn => browseMore(_wcBrowseState, btn);
 async function _wcLoadBrowse(node) {
   _wcResults('<div class="obj-loading">Loading…</div>');
   const done = (html) => { if (_bxBrowseNode === node) _wcResults(html); };   // ignore a stale response
@@ -7408,7 +7529,12 @@ async function _wcLoadBrowse(node) {
   // Everything that is just a list comes from the shared fetcher; only the two
   // interactive nodes below are the editor's own.
   const got = await browseFetch(node);
-  if (got) { done(rowsOr(got.rows, got.kind, got.empty)); return; }
+  if (got) {
+    if (_bxBrowseNode !== node) return;
+    _wcBrowseState = { node, kind: got.kind, rows: got.rows, offset: MORE_PAGE, hasMore: !!got.hasMore };
+    done(rowsOr(got.rows, got.kind, got.empty) + (got.hasMore ? moreBtnHTML('wc') : ''));
+    return;
+  }
   if (node === 'rfsubjects') {
     // Picking a subject writes 'rf:sujet:<title>', a DYNAMIC line that refills
     // with whatever was published on it. Browsing walks the THEME tree (12 roots
@@ -7819,35 +7945,49 @@ function openBrowse() {
   }).join('') + '</div>';
 }
 
-async function openBrowseNode(node, opts) {
-  const more = !!(opts && opts.more);
+async function openBrowseNode(node) {
   const c = WC_BROWSE_NODES[node];
-  if (!more) {
-    objNavTo();
-    objSetHead('Browse', (c && c.label) || 'Browse', '');
-    objSetActionUris([]);
-    openObjPanel();
-    objLoading('Loading…');
-    _browseState = { node, offset: 0, rows: [] };
-  }
-  const got = await browseFetch(node, { offset: _browseState ? _browseState.offset : 0 });
+  objNavTo();
+  objSetHead('Browse', (c && c.label) || 'Browse', '');
+  objSetActionUris([]);
+  openObjPanel();
+  objLoading('Loading…');
+  const seq = _objViewSeq;
+  const got = await browseFetch(node);
+  if (seq !== _objViewSeq) return;       // another view was opened meanwhile
   if (!got) { objBody().innerHTML = '<div class="obj-empty">Nothing to browse here.</div>'; return; }
-  _browseState.rows = _browseState.rows.concat(got.rows);
-  _browseState.offset += got.rows.length;
-  _browseState.hasMore = !!got.hasMore;
-  _browseRender(got);
+  _browseState = { node, kind: got.kind, empty: got.empty, rows: got.rows,
+                   offset: MORE_PAGE, hasMore: !!got.hasMore };
+  _browseRender();
 }
 
-function _browseRender(got) {
+function _browseRender() {
   const st = _browseState || { rows: [] };
-  let html = st.rows.length ? _searchObjRows(st.rows, got.kind)
-                            : `<div class="obj-empty">${objEsc(got.empty || 'Nothing here.')}</div>`;
+  let html = st.rows.length ? _searchObjRows(st.rows, st.kind)
+                            : `<div class="obj-empty">${objEsc(st.empty || 'Nothing here.')}</div>`;
   if (st.node === 'podfavorites' && st.rows.length)
     html = `<div class="browse-export"><button type="button" class="wc-seg" data-fav-share title="Anyone with this link can see the list, without logging in">${ICON_COPY}Copy public link</button><a class="wc-seg" href="${API}/export/favorite_episodes" download>${ICON_DOWNLOAD}Download CSV</a></div>${favShareRow()}` + html;
-  if (st.hasMore)
-    html += '<div class="search-more"><button type="button" class="wc-seg" data-browse-more>Load more</button></div>';
+  if (st.hasMore) html += moreBtnHTML('browse');
   objBody().innerHTML = html;
 }
+
+/* The next page of a browse node, for the modal and the box editor's panel alike.
+   The offset counts the SERVER's rows; a row already shown (a favourite played
+   meanwhile moves up the list) is left out. */
+async function browseMore(st, btn) {
+  if (!st) return false;
+  const got = await browseFetch(st.node, { offset: st.offset });
+  if (!btn.isConnected) return true;
+  if (!got || got.failed) return false;
+  const have = new Set(st.rows.map(r => r.uri));
+  const fresh = got.rows.filter(r => !have.has(r.uri));
+  st.rows = st.rows.concat(fresh);
+  st.offset += MORE_PAGE;
+  st.hasMore = !!got.hasMore;
+  appendMore(btn, _searchObjRows(fresh, st.kind), st.hasMore);
+  return true;
+}
+MORE_LOADERS.browse = btn => browseMore(_browseState, btn);
 
 /* The public address stays on screen once asked for: over plain HTTP a page has no
    clipboard, and it has to be possible to copy it by hand. */
@@ -7866,15 +8006,9 @@ async function favShare(rotate) {
     if (!r.ok) throw new Error(r.status);
     _favShareUrl = location.origin + (await r.json()).path;
   } catch (e) { setFeedback('Link failed'); return; }
-  _browseRender({});
+  _browseRender();
   try { await navigator.clipboard.writeText(_favShareUrl); setFeedback('Link copied'); }
   catch (e) { setFeedback('Copy the link below'); }
-}
-
-async function browseLoadMore() {
-  const btn = document.querySelector('[data-browse-more]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
-  if (_browseState) await openBrowseNode(_browseState.node, { more: true });
 }
 
 async function openTagSearch(tag) {
@@ -11075,10 +11209,11 @@ async function init() {
     // instead of navigating; everything else (ⓘ menus…) is swallowed.
     // The box-content editor (list rows + inline Add-content panels) handles
     // its own clicks — a result row there adds content instead of navigating.
+    const mb = e.target.closest('[data-more]');       // the editor's lists page too
+    if (mb) { e.preventDefault(); return pressMore(mb); }
     if (e.target.closest('#bx-editor-host')) return;
     // "Load more" at the bottom of a search: append the next page in place.
     if (e.target.closest('[data-search-more]')) { e.preventDefault(); return searchLoadMore(); }
-    if (e.target.closest('[data-browse-more]')) { e.preventDefault(); return browseLoadMore(); }
     const offSub = e.target.closest('[data-off-sub]');
     if (offSub) {
       e.preventDefault();

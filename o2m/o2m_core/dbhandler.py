@@ -740,6 +740,14 @@ class DatabaseHandler():
             print(f"get_episodes_by_channel error: {e}")
             return []
 
+    def count_episodes_by_channel(self, channel_id):
+        """How many episodes that listing holds in all."""
+        try:
+            return Track.select().where(Track.channel_id == channel_id).count()
+        except Exception as e:
+            print(f"count_episodes_by_channel error: {e}")
+            return 0
+
     def get_episodes_by_taxonomy(self, taxonomy_ids, limit=50):
         """Cached episodes carrying ANY of these subjects, newest first. A union,
         deliberately: the API intersects its filters, the local cache must not."""
@@ -953,7 +961,7 @@ class DatabaseHandler():
                         & (Track.read_count > 0)
                         & Track.last_read_date.is_null(False)
                         & substantial)
-                 .order_by(Track.last_read_date.desc())
+                 .order_by(Track.last_read_date.desc(), Track.uri)
                  .limit(limit + 1).offset(offset))
             rows = list(q)
             more = len(rows) > limit
@@ -2199,7 +2207,7 @@ class DatabaseHandler():
         Paged because the mosaic in the Full view lists the lot (248 here), where
         the box editor only ever showed a capped picker."""
         rows = list(Album.select().where(Album.saved == 1)
-                    .order_by(Album.name).limit(limit + 1).offset(offset))
+                    .order_by(Album.name, Album.id).limit(limit + 1).offset(offset))
         more = len(rows) > limit
         return ([{'uri': a.uri or f'spotify:album:{a.id}',
                   'name': a.name or a.id,
@@ -2209,7 +2217,7 @@ class DatabaseHandler():
     def get_followed_artists(self, limit=200, offset=0):
         """Followed artists as picker rows (uri/name/image), paged like above."""
         rows = list(Artist.select().where(Artist.followed == 1)
-                    .order_by(Artist.name).limit(limit + 1).offset(offset))
+                    .order_by(Artist.name, Artist.id).limit(limit + 1).offset(offset))
         more = len(rows) > limit
         return ([{'uri': a.uri or f'spotify:artist:{a.id}',
                   'name': a.name or a.id,

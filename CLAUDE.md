@@ -2859,6 +2859,17 @@ moved row. Offline it moves the local queue and remaps the two indexes into it
 that is what keeps a swipe scrolling the list on a phone. Tracklist only — the
 other lists are listings, not an order anyone owns.
 
+**A long list pages by itself** (`moreBtnHTML`, `pressMore`, `MORE_LOADERS`, 2026-12-23):
+50 rows, then the "Load more" button at its foot is pressed by an observer as it nears the
+bottom of the modal; after a failed request it waits for a tap. Browse, the box editor's
+panel and the channel view use it. Until then albums, artists and channels stopped at 50
+without a word, the page ignoring `has_more`. Three things to keep: a loader checks
+`btn.isConnected` before writing (the view may have been left); each list's place is banked
+with the view by ◂ ▸, scroll included; a channel numbers its episodes from the oldest, so it
+needs the `total` of `/api/podcast_episodes`, and *Oldest first* reads the whole list. A
+channel's Play now / Play next still queue 50 at most. **A search is left on its button**:
+its next page adds rows to every section, above the reader too.
+
 ## Phone layout: one section, one head
 
 The full view on a phone shows **one section at a time under one head** (2026-11-04).
