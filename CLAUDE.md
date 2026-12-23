@@ -929,8 +929,15 @@ the new value; and it is forgotten when either box is deactivated.
 being played. `ambient_settings(track_uri, tlid)` resolves the box that owns it and returns
 its effective `(energy, valence, dl)`; `GET /api/mood` reports the same box in
 `effective_energy` / `effective_valence` / `effective_dl` / `forced_by`, falling back to the
-first active box when nothing plays. So the dials show what the next additions will follow,
-not an average of boxes that would describe none of them.
+first active box when nothing plays.
+
+**The dials show the session's setting and move under a hand only** (`syncMoodDials`,
+2026-12-23). The effective values used to be written into them, so with several boxes on
+they jumped at every track. What the playing track's box imposes is a thin ring inside
+the arc (`setDialLive`), a plain circle on the matrix (`moodLive`) and `live · <box>`
+under the dials, all absent while nothing differs. A gesture sends only what was touched
+(`_moodTouched`: `mood` and/or `dl`): sending all three made a Discovery gesture override
+every box's mood too.
 
 **End-of-track recommendations use that same ladder.** They used to disagree with the fill:
 the DL came from the owning box's *column* while the mood came from the *session*, so a box

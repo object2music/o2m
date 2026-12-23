@@ -147,11 +147,10 @@
   <div id="basic-section">
     <div id="basic-status">
       <span class="eq-icon" id="bs-eq" title="Playback"><i></i><i></i><i></i></span>
-      <span class="bs-sep">·</span>
+      <span class="bs-sep bs-sep-eq">·</span>
       <span id="bs-tracks">0 tracks</span>
       <span class="bs-sep">·</span>
       <span id="bs-boxes">0 boxes</span>
-      <span class="mood-forced-hint" data-mood-forced hidden></span>
     </div>
     <div class="basic-toggles" id="basic-toggles">
       <button class="basic-toggle" data-cat="music" data-o2m-actuator="music">Music</button>
@@ -227,6 +226,8 @@
           <text class="center-label" x="55" y="60" text-anchor="middle" font-weight="700" id="txt-bmood">normy</text>
         </svg>
       </div>
+      <!-- The box behind the inner rings (syncMoodDials), under the dials it explains. -->
+      <div class="mood-forced-hint" data-mood-forced hidden></div>
     </div>
   </div>
 
@@ -301,8 +302,7 @@
       </svg>
       <div class="dial-sub">focused ↔ adventurous</div>
     </div>
-    <!-- Filled by syncMoodDials when a box forces the mood or the discover level;
-         the dials would otherwise read as hand-set. -->
+    <!-- Filled by syncMoodDials: the box behind the dials' inner rings. -->
     <div class="mood-forced-hint" data-mood-forced hidden></div>
   </div>
   </div><!-- /panel-body -->
@@ -495,6 +495,30 @@ function setupDial(id) {
   fill.setAttribute('stroke-dashoffset', ARC);
 }
 
+/* The dial is the user's own setting and moves under a hand only. A box can force
+   another value for the track playing: that one is a thin ring INSIDE the arc, a
+   readout with no knob, shown only while it differs (v01 null = nothing to show). */
+const LIVE_R = 34;
+function setDialLive(id, v01) {
+  let g = document.getElementById('live-' + id);
+  if (v01 == null) { g?.remove(); return; }
+  if (!g) {
+    // Built on first need: the Basic dials do not go through setupDial.
+    const svg = document.getElementById('dial-' + id);
+    if (!svg) return;
+    g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.id = 'live-' + id;
+    g.setAttribute('class', 'dial-live');
+    g.innerHTML = `<circle class="dial-live-arc" cx="${CX}" cy="${CY}" r="${LIVE_R}" transform="rotate(135 ${CX} ${CY})"/>`
+                + '<circle class="dial-live-end" r="3"/>';
+    svg.insertBefore(g, svg.querySelector('.knob'));
+  }
+  const c = 2 * Math.PI * LIVE_R, a = (135 + v01 * 270) * Math.PI / 180;
+  g.firstChild.setAttribute('stroke-dasharray', (c * 0.75 * v01) + ' ' + c);
+  g.lastChild.setAttribute('cx', (CX + LIVE_R * Math.cos(a)).toFixed(1));
+  g.lastChild.setAttribute('cy', (CY + LIVE_R * Math.sin(a)).toFixed(1));
+}
+
 function setDial(id, v01) {
   const fill = document.getElementById('fill-' + id);
   const knob = document.getElementById('knob-' + id);
@@ -535,7 +559,9 @@ function makeDraggable(id, onChange) {
     if (!active) return; e.preventDefault();
     const v = last = v01fromEvent(e); setDial(id, v); onChange(v);
   });
-  svg.addEventListener('pointerup', () => { active = false; scheduleApply(); });
+  const end = () => { if (active) { active = false; scheduleApply(); } };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
 }
 
 /* ── Live mode ── */
@@ -567,7 +593,7 @@ function setMixBusy(on, lockTiles = false) {
   // Drop a change debounced just before — and release its dirty flag with it:
   // the apply that would have cleared it will now never run, and a stuck flag
   // freezes the dials against every later refresh.
-  if (mixBusy) { clearTimeout(applyTimer); _moodDirty = false; }
+  if (mixBusy) { clearTimeout(applyTimer); _moodTouched.clear(); }
   // lockTiles: a rebuild that REPLACES the whole queue (dial change, auto-mix start)
   // parks the category tiles too — a category toggled meanwhile would be half in,
   // half out of the new queue. A single tile's own fill does not (queue instead).
@@ -617,30 +643,25 @@ function queueLocked() {
   return true;
 }
 
-/* True from the moment a dial moves until its value has actually been applied.
-   syncMoodDials must not write over it: a change waits 4.5s on the debounce, and a
-   poll landing inside that window put the box's forced value back into appState —
-   so the debounced apply then sent the BOX's value, not the one just dialled. The
-   setting appeared to snap back to the schedule on its own, which is exactly what
-   losing manual control looks like. Declared here, beside the timer it guards. */
-let _moodDirty = false;
+/* Which settings a hand has moved and that are not applied yet: 'mood' (energy +
+   ambiance, one override server-side) and/or 'dl'. Two uses:
+   - syncMoodDials must not write over a gesture waiting on the 4.5s debounce;
+   - only what was touched is SENT. Sending all three made a Discovery gesture
+     override the mood of every box as well. */
+const _moodTouched = new Set();
 
 function scheduleApply() {
-  if (mixBusy) return;
+  if (mixBusy) { _moodTouched.clear(); return; }
   // No shouldApplyMood() guard here any more: a gesture that will not rebuild is
   // still SAVED (see applyMood), so it is always armed. Dropping it was what sent
   // the matrix back to the centre in non-auto mode — the value never reached the
   // server, and the 15s syncMoodDials put the server's back.
-  // Set only once the apply is actually armed: marking it before this guard left
-  // the flag stuck whenever the guard returned, and a stuck flag freezes the dials
-  // against every later refresh — worse than the race it exists to prevent.
-  _moodDirty = true;
   clearTimeout(applyTimer);
   applyTimer = setTimeout(applyMood, 4500);   // débounce : laisse régler plusieurs potards avant d'appliquer
 }
 
 async function applyMood() {
-  if (mixBusy) { _moodDirty = false; return; }   // a fill is in flight — its result would be half-replaced
+  if (mixBusy) { _moodTouched.clear(); return; }   // a fill is in flight — its result would be half-replaced
   // Someone else's fill: the gesture is kept and sent once it is over.
   if (serverBusy) { applyTimer = setTimeout(applyMood, 1000); return; }
   // Basic view: the dials are settings, the actuators are the switches. With no
@@ -659,13 +680,15 @@ async function applyMood() {
   const boxesOn = Object.values(counts).some(n => n > 0);
   const saveOnly = basicIdle || (!shouldApplyMood() && !boxesOn);
   setFeedback(saveOnly ? 'Saving…' : 'Applying…');
+  const touched = [..._moodTouched];   // setMixBusy empties the set
   // The server rebuilds the queue for the duration of this call: dials, tiles, ALL
   // and Auto are parked meanwhile (same pulse as a tile fill), released in finally.
   setMixBusy(true, true);
   let retry = false;
   try {
-    const body = { energy: appState.energy, valence: appState.valence,
-                   discover_level: appState.dl, genres: appState.genres };
+    const body = { genres: appState.genres };
+    if (touched.includes('mood')) { body.energy = appState.energy; body.valence = appState.valence; }
+    if (touched.includes('dl')) body.discover_level = appState.dl;
     if (saveOnly) body.apply = false;
     const r = await fetch(API + '/mood', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -696,7 +719,9 @@ async function applyMood() {
     setMixBusy(false);
     // Released here rather than on the happy path: a flag left set would freeze the
     // dials against every later refresh — a worse failure than the race it guards.
-    _moodDirty = retry;
+    _moodTouched.clear();
+    if (retry) touched.forEach(k => _moodTouched.add(k));
+    else syncMoodDials();   // the gesture now rules every box: the inner rings go
     if (retry) { setServerBusy(true); applyTimer = setTimeout(applyMood, 1000); }
     if (isBasic()) refreshBasicToggles();   // tiles were parked (skipped by the sync): catch up now
   }
@@ -765,10 +790,10 @@ const BASIC_MOOD_STOPS = (() => {
   return out;
 })();
 
-function basicMoodIndex() {
+function basicMoodIndex(energy = appState.energy, valence = appState.valence) {
   let best = BASIC_MOOD_STOPS.length >> 1, bd = Infinity;
   BASIC_MOOD_STOPS.forEach(([e, v], i) => {
-    const d = Math.hypot(appState.energy - e, appState.valence - v);
+    const d = Math.hypot(energy - e, valence - v);
     if (d < bd) { bd = d; best = i; }
   });
   return best;
@@ -1633,7 +1658,7 @@ function initBasicView() {
   // Discovery — snaps to each discover_level (0-10).
   makeDraggable('bdl', v => {
     const i = Math.round(v * (BASIC_DL_LEVELS.length - 1));
-    appState.dl = BASIC_DL_LEVELS[i][1];
+    appState.dl = BASIC_DL_LEVELS[i][1]; _moodTouched.add('dl');
     setBasicDlDial(i);
     setDial('dl', appState.dl / 10);           // keep the (hidden) full dial in sync
   });
@@ -1641,7 +1666,7 @@ function initBasicView() {
   makeDraggable('bmood', v => {
     const i = Math.round(v * (BASIC_MOOD_STOPS.length - 1));
     const [e, val] = BASIC_MOOD_STOPS[i];
-    appState.energy = e; appState.valence = val;
+    appState.energy = e; appState.valence = val; _moodTouched.add('mood');
     setBasicMoodDial(i);
     setDial('energy', e); setDial('valence', val);   // keep hidden full dials in sync
   });
@@ -3018,6 +3043,7 @@ async function refreshNowPlaying() {
   // one place worth translating: everything downstream reads these objects.
   await patchSubstitutedNames(tracks, track);
 
+  if (tlid !== currentTlid) syncMoodDials();   // another box may own this track: the inner rings follow
   currentTlid      = tlid;
   _optTlid = null; _expectedUri = null;       // the server has spoken; optimistic pointers are done
   matrixCurUri     = track?.uri ?? null;
@@ -4846,7 +4872,7 @@ function readThemeColors() {
     qDark: g('--mx-q-dark'), qEnergetic: g('--mx-q-energetic'),
     line: g('--mx-line'), border: g('--mx-border'),
     label: g('--mx-label'), axis: g('--mx-axis'),
-    dlFill: g('--mx-dl-fill'), dlStroke: g('--mx-dl-stroke'),
+    dlFill: g('--mx-dl-fill'), dlStroke: g('--mx-dl-stroke'), live: g('--text'),
     dotCore: g('--mx-dot-core') || '#fff', pulse: g('--mx-pulse') || '255,255,255',
     happy: g('--mood-happy'), energetic: g('--mood-energetic'),
     calm: g('--mood-calm'), dark: g('--mood-dark'),
@@ -4952,7 +4978,10 @@ function initMatrix() {
     if (matrixMode === 'edittrack') { saveCurrentTrackFeatures(); matrixMode = 'move'; }
     else scheduleApply();
   });
-  canvas.addEventListener('pointercancel', () => { matrixDeferred = null; });
+  canvas.addEventListener('pointercancel', () => {
+    matrixDeferred = null;
+    if (_moodTouched.size) scheduleApply();   // a drag cut short still counts
+  });
   canvas.addEventListener('pointerleave', () => hideMatrixTooltip());
 
   requestAnimationFrame(drawMatrix);
@@ -4986,6 +5015,7 @@ function matrixMove(canvas, e) {
   const valence = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top  - PAD) / inner));
   appState.energy  = energy;
   appState.valence = valence;
+  _moodTouched.add('mood');
   setDial('energy', energy);
   setDial('valence', valence);
 }
@@ -5192,6 +5222,7 @@ function matrixResize(canvas, e) {
   const radius01 = Math.hypot(e.clientX - tx, e.clientY - ty) / inner;
   const dl = Math.min(10, Math.max(0, Math.round((radius01 - 0.05) * 20)));
   appState.dl = dl;
+  _moodTouched.add('dl');
   setDial('dl', dl / 10);
 }
 
@@ -5207,6 +5238,7 @@ function drawMatrix(ts) {
   paintMoodRadar(canvas, {
     points, current: matrixFeatures[matrixCurUri], ts,
     target: { energy: appState.energy, valence: appState.valence, dl: appState.dl },
+    live: moodLive,
   });
 }
 
@@ -5217,8 +5249,10 @@ function drawMatrix(ts) {
      current:   {energy, valence} pulsing in the accent (the track playing), or none
      highlight: {energy, valence} ringed, still (a row pointed at), or none
      target:    {energy, valence, dl} — the dot and its dashed DL circle
+     live:      {energy, valence, dl} a box imposes right now — a thin plain circle
+                with no centre dot (that would read as the track playing), or none
    The canvas must already carry its backing size (W·dpr square). */
-function paintMoodRadar(canvas, { points = [], current = null, highlight = null, target, ts = 0 }) {
+function paintMoodRadar(canvas, { points = [], current = null, highlight = null, target, live = null, ts = 0 }) {
   const dpr   = window.devicePixelRatio || 1;
   const W     = canvas.width  / dpr;
   const H     = canvas.height / dpr;
@@ -5327,6 +5361,12 @@ function paintMoodRadar(canvas, { points = [], current = null, highlight = null,
   ctx.beginPath(); ctx.arc(tx, ty, r, 0, Math.PI * 2);
   ctx.strokeStyle = themeColors.dlStroke; ctx.lineWidth = 1.5;
   ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+  if (live) {
+    ctx.beginPath();
+    ctx.arc(ex(live.energy), vy(live.valence), (live.dl / 20 + 0.05) * inner, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.6; ctx.strokeStyle = themeColors.live; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 
   /* Target dot */
@@ -7978,32 +8018,43 @@ function updateBoxesCount() {
 
 // Resync immédiat de l'état actif de toutes les boxes (ex: la box auto que le
 // backend vient d'activer suite à un réglage mood) — sans attendre le poll 10min.
-/* The dials show what is DRIVING the mix, not merely what they were last set to.
-   A box can force a mood or a discover level and outrank the session (see
-   effective_mood server-side), and until this existed the matrix read 0.5/0.5/5
-   while the mix ran on the box's "calm" — the control lying about what it
-   controls. Refreshed when a box is toggled, which is exactly when what drives
-   the mix changes. */
+/* The dials show the SESSION's setting — the user's own, moved by a hand only (here
+   or on another device). What the box of the track playing imposes instead goes to
+   the inner rings and the matrix's thin circle. Until 2026-12-23 it was written into
+   the dials themselves, which then jumped from one box's values to the next as the
+   tracks went by. */
+let moodLive = null;   // {energy, valence, dl} while a box imposes something else
 async function syncMoodDials() {
   // Never clobber a pending gesture, and never fight a rebuild in progress.
-  if (_moodDirty || mixBusy) return;
+  if (_moodTouched.size || mixBusy) return;
   let s;
   try { s = await fetch(API + '/mood?light=1').then(r => r.json()); } catch (e) { return; }
-  const e2  = s.effective_energy  ?? s.energy  ?? 0.5;
-  const v2  = s.effective_valence ?? s.valence ?? 0.6;
-  const dl2 = s.effective_dl      ?? s.discover_level ?? 5;
-  appState.energy = e2; appState.valence = v2; appState.dl = dl2;
-  setDial('energy', e2); setDial('valence', v2); setDial('dl', dl2 / 10);
-  if (typeof setBasicMoodDial === 'function') setBasicMoodDial(basicMoodIndex());
-  if (typeof setBasicDlDial === 'function') setBasicDlDial(basicDlIndex());
-  // Say WHERE the value comes from when it is not the dials' own: a forced value
-  // that looks hand-set is worse than no indication at all.
-  const hint = s.forced_by ? 'set by ' + s.forced_by : '';
+  if (_moodTouched.size || mixBusy) return;   // a gesture began while this was in flight
+  const e = s.energy ?? 0.5, v = s.valence ?? 0.6, dl = s.discover_level ?? 5;
+  appState.energy = e; appState.valence = v; appState.dl = dl;
+  setDial('energy', e); setDial('valence', v); setDial('dl', dl / 10);
+  setBasicMoodDial(basicMoodIndex());
+  setBasicDlDial(basicDlIndex());
+
+  const live = { energy: s.effective_energy ?? e, valence: s.effective_valence ?? v,
+                 dl: s.effective_dl ?? dl };
+  const off = (a, b) => Math.abs(a - b) > 0.001;
+  const dE = off(live.energy, e), dV = off(live.valence, v), dD = off(live.dl, dl);
+  moodLive = dE || dV || dD ? live : null;
+  setDialLive('energy',  dE ? live.energy : null);
+  setDialLive('valence', dV ? live.valence : null);
+  setDialLive('dl',      dD ? live.dl / 10 : null);
+  setDialLive('bdl',     dD ? live.dl / 10 : null);
+  // The Basic mood dial sums two axes up in one: the ring stops at the nearest stop.
+  setDialLive('bmood', dE || dV
+    ? basicMoodIndex(live.energy, live.valence) / (BASIC_MOOD_STOPS.length - 1) : null);
+  // Whose ring it is.
+  const by = moodLive && s.forced_by;
   document.querySelectorAll('[data-mood-forced]').forEach(el => {
-    el.textContent = hint;
-    el.hidden = !hint;
+    el.textContent = by ? 'live · ' + by : '';
+    el.title = by ? `Inner ring: what ${by} sets for the track playing. The dials keep your own setting.` : '';
+    el.hidden = !by;
   });
-  document.body.classList.toggle('mood-forced', !!s.forced_by);
 }
 
 /* Re-read what is active, everywhere it is shown. One request answers for the
@@ -10537,6 +10588,7 @@ function setupThemeSwitcher() {
    no genre filter) and refresh the mix like any other setting change. */
 function resetMood() {
   appState.energy = 0.5; appState.valence = 0.6; appState.dl = 5; appState.genres = [];
+  _moodTouched.add('mood').add('dl');
   setDial('energy', appState.energy);
   setDial('valence', appState.valence);
   setDial('dl', appState.dl / 10);
@@ -10882,9 +10934,9 @@ async function init() {
   setupCollapsibles();
   setupProgressSeek();
   ['energy', 'valence', 'dl'].forEach(setupDial);
-  makeDraggable('energy', v => { appState.energy = v; });
-  makeDraggable('valence', v => { appState.valence = v; });
-  makeDraggable('dl',     v => { appState.dl = Math.round(v * 10); });
+  makeDraggable('energy', v => { appState.energy = v; _moodTouched.add('mood'); });
+  makeDraggable('valence', v => { appState.valence = v; _moodTouched.add('mood'); });
+  makeDraggable('dl',     v => { appState.dl = Math.round(v * 10); _moodTouched.add('dl'); });
   initMatrix();
   initTdMatrix();
 

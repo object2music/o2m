@@ -935,6 +935,10 @@
   .dial-track { fill: none; stroke: var(--border); stroke-width: 8; stroke-linecap: round; }
   .dial-fill  { fill: none; stroke-width: 8; stroke-linecap: round;
                 transition: stroke-dashoffset .05s; }
+  /* What the playing track's box imposes, inside the arc: a readout, not a control. */
+  .dial-live { opacity: .65; pointer-events: none; }
+  .dial-live-arc { fill: none; stroke: var(--dial-txt, var(--text)); stroke-width: 2; }
+  .dial-live-end { fill: var(--dial-txt, var(--text)); }
   .dial-sub { font-size: var(--t-label); color: var(--muted); text-align: center; margin-top: calc(-6px * var(--ui)); }
 
   /* ── 3-column layout ── */
@@ -2381,13 +2385,22 @@
      done, and a slow pulse. A second tap cancels it. */
   .basic-toggle.pending { border-style: dashed; animation: basic-pulse 2.2s ease-in-out infinite; }
   @keyframes basic-pulse { 0%,100% { opacity: .4; } 50% { opacity: 1; } }
-  /* Where a forced mood/DL comes from. Same quiet register as the dial captions:
+  /* The box behind the dials' inner rings (setDialLive). Same quiet register as the dial captions:
      it explains a value, it is not a control. */
   .mood-forced-hint {
     font-family: var(--font-mono); font-size: var(--t-label); letter-spacing: .06em;
     color: var(--accent); text-align: center; margin-top: calc(8px * var(--ui));
   }
-  #basic-status .mood-forced-hint { margin: 0; }
+  /* One line under both Basic dials. Absolute: it comes and goes with the track, and
+     must not push anything when it does. */
+  #basic-dials { position: relative; }
+  #basic-dials .mood-forced-hint {
+    position: absolute; left: 0; right: 0; top: 100%; margin: calc(4px * var(--ui)) 0 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* Bulletin themes: the dials sit in a pane over a picture — inside its padding. */
+  html[data-theme="creme"] #basic-dials .mood-forced-hint,
+  html[data-theme="bulletin"] #basic-dials .mood-forced-hint { top: auto; bottom: calc(3px * var(--ui)); }
   /* In the Full view the hint is a child of the dials' flex row, where it sat as a
      fourth column beside Discovery. It explains all three, so it takes a line of
      its own under them. */
@@ -2424,11 +2437,23 @@
      lines on a phone and pushed the count to a second line too. "39 tracks"
      never breaks; the cascade's children read "+2 inc" here (activeSummary). */
   html.basic #bs-tracks, html.basic #bs-boxes { font-size: var(--t-body-s); letter-spacing: .04em; }
-  /* Desktop has the room the phone lacks: the counts and the "set by" hint go up a
-     step, to balance the tile names (now lighter and smaller). */
+  /* Phone: always ONE line. The counts never wrap; a long list of active objects
+     ends in an ellipsis rather than on a second and third line. */
+  @media (max-width: 699px) {
+    html.basic #basic-status { gap: calc(8px * var(--ui)); min-width: 0; max-width: 100%; }
+    html.basic #basic-status > * { flex-shrink: 0; }
+    html.basic .bs-sep-eq { display: none; }
+    html.basic #bs-tracks, html.basic #bs-boxes { letter-spacing: .02em; }
+    html.basic #basic-status > #bs-boxes { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* The slider gives way, not the buttons after it: they ran past the gutter. */
+    #volume-slider { min-width: 0; }
+    /* An episode's date stays whole; the channel's name takes the ellipsis. */
+    #album-name[data-spoken] { flex-shrink: 0; }
+  }
+  /* Desktop has the room the phone lacks: the counts go up a step, to balance the
+     tile names (now lighter and smaller). */
   @media (min-width: 700px) {
     html.basic #bs-tracks, html.basic #bs-boxes { font-size: var(--t-body-l); }
-    html.basic #basic-status .mood-forced-hint { font-size: var(--t-body); }
   }
   html.basic #bs-tracks { white-space: nowrap; }
   /* The Basic dials stay at their 100% size (class ui-100 in the markup): they
