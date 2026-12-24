@@ -1,5 +1,5 @@
 import math
-import logging, pprint, datetime, random, json, re as _re, unicodedata as _unicodedata
+import logging, pprint, datetime, random, json, re as _re, threading, time, unicodedata as _unicodedata
 
 from peewee import IntegrityError, fn, JOIN
 from playhouse.migrate import SqliteDatabase, SqliteMigrator
@@ -111,6 +111,11 @@ def create_tables():
                           TrackArtist, AlbumArtist, ArtistGenre,
                           Playlist, PlaylistTrack])
 
+# One migration run at a time: main.py builds a handler per start attempt, and each
+# one built without a database leaves a thread behind, waiting for it.
+_SCHEMA_LOCK = threading.Lock()
+
+
 class DatabaseHandler():
 
     def __init__(self):
@@ -132,9 +137,11 @@ class DatabaseHandler():
             print("[DB] not reachable at startup: starting in degraded mode")
             self.boxs = []
             self._schema_ready = False
+            self._catch_up_later()
             return
         try:
-            setup_database()
+            with _SCHEMA_LOCK:
+                setup_database()
         except Exception as e:
             # Not fatal, and deliberately not retried here: the schema is a
             # thing to catch up on when the link returns, not a reason to
@@ -149,6 +156,8 @@ class DatabaseHandler():
             self.state.note_failure(e)
             self.boxs = []
         self._schema_ready = not self.state.degraded
+        if not self._schema_ready:
+            self._catch_up_later()
 
     # ── the database's reachability ──────────────────────────────────────────
 
@@ -182,7 +191,8 @@ class DatabaseHandler():
         if self._schema_ready or not self.db_available():
             return self._schema_ready
         try:
-            setup_database()
+            with _SCHEMA_LOCK:
+                setup_database()
             self._schema_ready = True
             self.boxs = self.get_all_boxs()
             self.state.note_success()
@@ -190,6 +200,20 @@ class DatabaseHandler():
         except Exception as e:
             self.state.note_failure(e)
         return self._schema_ready
+
+    def _catch_up_later(self, first_s=5, max_s=60):
+        """Keep trying `catch_up_schema` in the background until it succeeds.
+
+        Without it, an o2m started before its database (a first installation,
+        where MySQL is still creating its files) never made its tables and
+        answered 500 until someone restarted it.
+        """
+        def run():
+            wait = first_s
+            while not self.catch_up_schema():
+                time.sleep(wait)
+                wait = min(wait * 2, max_s)
+        threading.Thread(target=run, name='schema-catch-up', daemon=True).start()
 
     #MISC Functions
 
