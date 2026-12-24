@@ -59,45 +59,50 @@ n'ont ni le même `client_id`, ni le même cycle de vie, et une seule des deux p
 
 ## Installation sans Docker (Raspberry Pi)
 
-Sous Docker, `mopidy/mopidy_spotify_backend.py` est bind-monté par-dessus le `backend.py` du
+Sous Docker, `mopidy/mopidy_spotify_backend5.py` est bind-monté par-dessus le `backend.py` du
 paquet installé. Sans Docker, il faut faire ce montage à la main — c'est la seule vraie
 différence.
+
+Installation complète, pas à pas : [INSTALL-PI.md](../INSTALL-PI.md). Ce qui suit ne concerne
+que la lecture Spotify.
 
 ### 0. Prérequis à vérifier
 
 ```sh
-mopidy deps | grep -i -A1 "Mopidy-Spotify"   # doit être 5.0.0aX
+sudo mopidyctl deps | grep -i "mopidy-spotify:"        # 5.0.0 ou plus, avec Mopidy 4
 gst-inspect-1.0 spotifyaudiosrc | grep -E "Version|access-token"
 ```
 
-Il faut **mopidy-spotify 5.x + gst-plugin-spotify** (l'élément `spotifyaudiosrc` et sa propriété
-`access-token`). Sans ça, le patch ne s'applique pas : c'est une autre stack de lecture.
+Il faut **mopidy-spotify 5 + gst-plugin-spotify** (l'élément `spotifyaudiosrc` et sa propriété
+`access-token`). Sans ça, le patch ne s'applique pas : c'est une autre stack de lecture. Une
+installation restée en Mopidy 3 (5.0.0a3) garde l'ancien fichier, retiré du dépôt :
+`git show 2e9519b^:mopidy/mopidy_spotify_backend.py`.
 
 ### 1. Mettre le dépôt à jour
 
 ```sh
-cd /chemin/vers/o2m && git pull
+cd /home/pi/o2m && git pull
 ```
 
 ### 2. Installer le backend patché
 
-Repérer le paquet installé. `mopidy deps` donne déjà le chemin (`Mopidy-Spotify: 5.0.0a3 from
-/usr/…/dist-packages`), ce qui est le plus fiable en venv/pipx ; sinon, avec **le même
-interpréteur que mopidy** :
+`mopidyctl deps` donne le dossier du paquet (`/usr/lib/python3/dist-packages` avec les paquets
+Debian). `dpkg-divert` met l'original de côté et le dit à dpkg : une mise à jour par `apt` ne
+remplace plus le fichier.
 
 ```sh
-PKG=$(python3 -c "import mopidy_spotify, os; print(os.path.dirname(mopidy_spotify.__file__))")
-echo "$PKG"
-sudo cp -n "$PKG/backend.py" "$PKG/backend.py.orig"      # sauvegarde de l'original
-sudo ln -sfn /chemin/vers/o2m/mopidy/mopidy_spotify_backend.py "$PKG/backend.py"
+B=/usr/lib/python3/dist-packages/mopidy_spotify
+sudo dpkg-divert --add --rename --divert $B/backend.py.upstream $B/backend.py
+sudo ln -s /home/pi/o2m/mopidy/mopidy_spotify_backend5.py $B/backend.py
 ```
 
 Le **lien symbolique** reproduit le bind-mount : les `git pull` suivants sont pris en compte au
-prochain restart de mopidy, sans rien réinstaller. Une simple `cp` marche aussi, mais il faut
-alors la refaire après chaque pull.
+prochain restart de mopidy. L'utilisateur `mopidy` doit pouvoir traverser `/home/pi`
+(`chmod o+x /home/pi`).
 
-⚠️ Un `pip install --upgrade mopidy-spotify` remplacera le lien : refaire cette étape après toute
-mise à jour du paquet, et vérifier que la version d'upstream n'a pas rendu le patch caduc.
+⚠️ Si mopidy-spotify vient de pip, `pip install --upgrade` remplace le lien : refaire cette étape
+après toute mise à jour. Dans tous les cas, vérifier que la version d'upstream n'a pas rendu le
+patch caduc.
 
 ### 3. URL de l'API o2m
 
@@ -181,6 +186,7 @@ Si mopidy ne tourne pas en service système, le data dir est `~/.local/share/mop
 ## À retirer un jour
 
 Ce contournement disparaîtra quand mopidy-spotify livrera son propre chemin de lecture
-(PR [#436](https://github.com/mopidy/mopidy-spotify/pull/436) en cours). À ce moment-là : rendre
-`backend.py.orig`, retirer le lien symbolique, et supprimer l'appairage via le bouton *Unpair*
-de `/api/spotify_stream_auth`.
+(PR [#436](https://github.com/mopidy/mopidy-spotify/pull/436) en cours). À ce moment-là : retirer
+le lien symbolique, rendre le fichier d'origine
+(`sudo dpkg-divert --rename --remove $B/backend.py`), et supprimer l'appairage via le bouton
+*Unpair* de `/api/spotify_stream_auth`.

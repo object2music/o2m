@@ -1,4 +1,3 @@
-??? d'ici jusqu'à ???FIN des lignes ont pu être insérées/effacées
 [Unit]
 Documentation=man:irexec(1)
 Documentation=http://lirc.org/html/configure.html
@@ -21,7 +20,7 @@ Description=Handle events from IR remotes decoded by lircd(8)
 
 
 Type=simple
-ExecStart=/usr/bin/irexec /home/pi/o2m/lircrc
+ExecStart=/usr/bin/irexec /home/pi/o2m/o2m/samples/lirc/lircrc
 
 [Install]
 WantedBy=multi-user.target
