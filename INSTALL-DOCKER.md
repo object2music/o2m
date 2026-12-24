@@ -45,6 +45,7 @@ RADIOFRANCE_API_KEY=
 YOUTUBE_API_KEY=
 
 DB_PASSWORD=choose_one
+DB_ROOT_PASSWORD=choose_another
 O2M_BACKOFFICE_URI=http://127.0.0.1:5001
 ```
 
@@ -54,10 +55,12 @@ Three things to know:
   `HOST_MOPIDY:PORT_MOPIDY`, and inside the Docker network Mopidy always listens on 6680.
   If 6680 is taken on your machine, choose another port **and** set `HOST_MOPIDY` to the
   machine's own address on your network (for example `192.168.1.20`).
-- **Choose `DB_PASSWORD` before the first start.** It is written into the database volume
-  then; changing it later in `.env` alone locks O2M out.
-- The database is published on `PORT_MYSQL` with a root password of `root`, and
-  phpMyAdmin on `PORT_PHPMYADMIN`. Do not let these two ports be reached from outside.
+- **Choose `DB_PASSWORD` and `DB_ROOT_PASSWORD` before the first start.** They are written
+  into the database volume then; changing them later in `.env` alone does not change them
+  there, and a new `DB_PASSWORD` locks O2M out.
+- **The database and phpMyAdmin answer this machine only.** If another one must reach them
+  (a Raspberry Pi sharing this database, for example), set `BIND_DB=0.0.0.0`, and never let
+  these two ports be reached from the internet.
 
 Optional variables, absent from `env.example`:
 
