@@ -6,6 +6,7 @@ from urllib.parse import quote, urlencode
 import requests
 
 import o2m_core.util as util
+from o2m_core.audiofeatures import AudioFeatures
 from o2m_core.opentags import OpenTags, Unavailable, wikidata_genres
 
 
@@ -269,6 +270,25 @@ class TaggingMixin:
         if source is None:
             source = self._open_tags = OpenTags()
         return source
+
+    @property
+    def _sound(self):
+        source = self.__dict__.get('_audio_features')
+        if source is None:
+            source = self._audio_features = AudioFeatures()
+        return source
+
+    def learn_sound(self, uris):
+        """Ask the sound of these tracks and store it as it comes. Returns (how many are
+        known, how many got a mood); those a silent service left out stay to be asked."""
+        known = given = 0
+        try:
+            for found, asked in self._sound.of(uris):
+                given += self._db.save_sound(found, asked)
+                known += len(found)
+        except Unavailable as e:
+            print(f"sound: {e}")
+        return known, given
 
     def _lastfm_usable(self):
         return bool(self._lastfm_api_key) and \

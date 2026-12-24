@@ -210,6 +210,11 @@ class Track(BaseModel):
     # default=None, or peewee stamps every new row with the time (its default for this
     # field): from June to December 2026 all tracks were born locked, so none was enriched.
     mood_edited_at = TimestampField(null=True, utc=True, default=None)  # set on MANUAL mood/energy/valence edit → locks the track against warmup overwrite
+    mood_source = CharField(null=True, max_length=16)  # where mood/energy/valence come from: sound, tags, hand (NULL: before v39)
+    tempo = FloatField(null=True)        # beats per minute, measured on the sound (audiofeatures)
+    major = IntegerField(null=True)      # 1 major, 0 minor
+    music_key = IntegerField(null=True)  # 0 = C … 11 = B
+    sound_at = TimestampField(null=True, utc=True, default=None)  # when the sound was asked for, known or not
     published_at = CharField(null=True)  # episode publication date 'YYYY-MM-DD' (spoken content; feed/API formats vary)
     channel_id = CharField(null=True, index=True)  # → PodcastChannel.id (spoken content; one episode has exactly one channel)
     episode_key = CharField(null=True, index=True)  # Radio France episode-page id: the SAME episode reaches us as an RSS item and as an API episode, under different audio files
@@ -1037,7 +1042,7 @@ def _migration_v14(migrator):
     _add_column_safe(migrator, 'playlist', 'in_library', BooleanField(null=True, default=True))
 
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 
 def _migration_v36(migrator):
     """Per-pool offline queue and file registry — see OfflineClaim / LocalFile.
@@ -1062,6 +1067,17 @@ def _migration_v38(migrator):
     """YouTube playlists carrying settings — see ChannelVideo. A new table: an
     older image never reads it."""
     db.create_tables([ChannelVideo], safe=True)
+
+
+def _migration_v39(migrator):
+    """What is measured on a track's sound, and where its mood comes from. Nullable
+    columns, which an older image neither reads nor has to fill."""
+    for name, field in (('mood_source', CharField(null=True, max_length=16)),
+                        ('tempo', FloatField(null=True)),
+                        ('major', IntegerField(null=True)),
+                        ('music_key', IntegerField(null=True)),
+                        ('sound_at', TimestampField(null=True, utc=True, default=None))):
+        _add_column_safe(migrator, 'track', name, field)
 
 
 _MIGRATIONS = [
@@ -1103,6 +1119,7 @@ _MIGRATIONS = [
     (36, "offline_pool_tables", _migration_v36),
     (37, "cache_membership_table", _migration_v37),
     (38, "channel_video_table", _migration_v38),
+    (39, "track_sound_columns", _migration_v39),
 ]
 
 

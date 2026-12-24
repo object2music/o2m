@@ -2,8 +2,9 @@
 
 import datetime
 
-from peewee import fn
+from peewee import Case, fn
 
+from o2m_core import util
 from o2m_core.o2mmodels import (
     Album, AlbumTrack, Artist, Track, TrackArtist, db,
 )
@@ -125,6 +126,49 @@ class MoodsMixin:
             print(f"count_spotify_tracks_without_features error: {e}")
             return -1
 
+    # Asked again this long after an answer that did not know the track.
+    _SOUND_RETRY_DAYS = 90
+
+    def _sound_owed(self):
+        """Spotify tracks whose sound was never asked for, or not known a while ago."""
+        old = datetime.datetime.utcnow() - datetime.timedelta(days=self._SOUND_RETRY_DAYS)
+        return (Track.uri.startswith('spotify:track:')
+                & (Track.sound_at.is_null() | (Track.tempo.is_null() & (Track.sound_at < old))))
+
+    def get_tracks_without_sound(self, limit=1000):
+        """Uris to ask the sound of: those without a mood first, the most played first."""
+        no_mood = Case(None, [(Track.mood.is_null() | (Track.mood == '_'), 0)], 1)
+        return [t.uri for t in Track.select(Track.uri).where(self._sound_owed())
+                .order_by(no_mood, Track.read_count_end.desc()).limit(limit)]
+
+    def lacks_mood(self, uri):
+        return Track.select().where(
+            (Track.uri == uri) & (Track.mood.is_null() | (Track.mood == '_') | Track.energy.is_null())
+        ).exists()
+
+    def count_tracks_without_sound(self):
+        return Track.select().where(self._sound_owed()).count()
+
+    def save_sound(self, found, asked):
+        """Store what `audiofeatures` measured: {uri: features} among the uris asked.
+        Tempo, key and mode go on every track; energy, valence and mood only where there
+        was no mood and no hand edit. Returns how many moods were given."""
+        now, given = datetime.datetime.utcnow(), 0
+        with db.atomic():
+            for uri in asked:
+                f = found.get(uri)
+                if not f:
+                    Track.update(sound_at=now).where(Track.uri == uri).execute()
+                    continue
+                Track.update(sound_at=now, tempo=f['tempo'], major=f['major'],
+                             music_key=f['music_key']).where(Track.uri == uri).execute()
+                given += Track.update(
+                    energy=f['energy'], valence=f['valence'], mood_source='sound',
+                    mood=util.mood_from_energy_valence(f['energy'], f['valence']),
+                ).where((Track.uri == uri) & Track.mood_edited_at.is_null()
+                        & (Track.mood.is_null() | (Track.mood == '_'))).execute()
+        return given
+
     def update_track_features(self, uri, mood=None, energy=None, valence=None):
         updates = {}
         if mood is not None:
@@ -134,6 +178,7 @@ class MoodsMixin:
         if valence is not None:
             updates[Track.valence] = valence
         if updates:
+            updates[Track.mood_source] = 'tags' if mood != '_' else None
             # Never overwrite a manually-edited (locked) track.
             Track.update(updates).where(
                 (Track.uri == uri) & (Track.mood_edited_at.is_null())
@@ -153,6 +198,7 @@ class MoodsMixin:
         if not updates:
             return
         updates['mood_edited_at'] = datetime.datetime.utcnow()
+        updates['mood_source'] = 'hand'
         Track.insert({**updates, 'uri': uri}).on_conflict(
             action='update', update=updates,
         ).execute()

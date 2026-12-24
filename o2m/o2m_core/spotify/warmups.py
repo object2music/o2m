@@ -380,6 +380,17 @@ class WarmupsMixin:
         print(f"warmup_spotify_features: session total {total_assigned} assigned, {remaining} remaining")
         return total_assigned, remaining
 
+    def warmup_sound(self, limit=1000):
+        """Measure tracks on their sound, those without a mood first (40 per request).
+        Returns (known, moods given, remaining)."""
+        if not self._db:
+            return 0, 0, 0
+        uris = self._db.get_tracks_without_sound(limit)
+        known, given = self.learn_sound(uris)
+        remaining = self._db.count_tracks_without_sound()
+        print(f"warmup_sound: {known} known of {len(uris)}, {given} moods given, {remaining} remaining")
+        return known, given, remaining
+
     def _mood_batch(self, tracks, mark):
         """Look for the mood of [(uri, title, artist, album, album_id)]; `mark` files
         those nothing is known of as '_', and leaves out those a source failed on.
@@ -484,8 +495,8 @@ class WarmupsMixin:
             time.sleep(pause)
         return got
 
-    # The passes that read tags and never ask Spotify.
-    _WITHOUT_SPOTIFY = ('genres', 'moods', 'mood_retry')
+    # The passes that never ask Spotify.
+    _WITHOUT_SPOTIFY = ('genres', 'sound', 'moods', 'mood_retry')
 
     def warmup_cache(self, discover_level=5):
         """Orchestrate all warmup passes based on should_warmup() decision.
@@ -503,6 +514,7 @@ class WarmupsMixin:
             ('playlist_tracks', self.cache_all_playlists),
             ('genres',            self.warmup_artist_genres),       # 30/run; repeats until all done
             ('spotify_features',  lambda: self.warmup_spotify_features(batch_size=100, max_batches=5)),  # up to 500/startup via Spotify
+            ('sound',             self.warmup_sound),               # 1,000/startup, before the tags
             ('moods',             lambda: self.warmup_track_moods(batch_size=50, max_batches=5)),  # up to 250/startup, from tags
             ('mood_retry',        lambda: self.warmup_retry_sentinels(batch_size=50, max_batches=4)),  # '_' again, at random
         ]:
