@@ -14,7 +14,8 @@ The Docker stack does not run on a Raspberry Pi as it is: the `mysql:5.7` and
 
 ## What you need first
 
-Nothing below is needed for radios, podcasts and local files. Spotify playback needs
+Playing radios, podcasts and local files needs no Spotify, but **creating and editing boxes
+takes a Spotify sign-in** (your own app, second line of the table). Spotify playback needs
 all of section 1.
 
 ### 1. Spotify
@@ -62,7 +63,7 @@ Open `http://<machine>:6681/mood`. A welcome guide takes you through these steps
 4. **Boxes**: starter boxes and the O2M playlists are created.
 5. **Your first box**: create one, or finish.
 
-With no Spotify, choose *Explore first*, then create boxes holding radios, feeds or files.
+*Explore first* skips the sign-in: you can look around, not create a box.
 
 Details and troubleshooting of the playback authorisation:
 [o2m/SPOTIFY_STREAMING_KEYMASTER.md](o2m/SPOTIFY_STREAMING_KEYMASTER.md) (in French).
