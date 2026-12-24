@@ -51,7 +51,7 @@ per app, so several O2M instances on one app share it.
 
 | Key | For |
 |---|---|
-| [Last.fm](https://www.last.fm/api/account/create) `LASTFM_API_KEY` | genres, moods and similar artists. Since late 2026 Last.fm only answers keys whose owner has a Pro subscription; without one, leave it empty |
+| [Last.fm](https://www.last.fm/api/account/create) `LASTFM_API_KEY` | nothing you need: genres, moods and similar artists come from Wikidata and ListenBrainz, without a key. Last.fm is used instead if you give a key whose owner has a Pro subscription |
 | [Radio France](https://developers.radiofrance.fr/) `RADIOFRANCE_API_KEY` | shows and subjects (`rf:show:`, `rf:sujet:`); plain feeds and live radios work without |
 
 ## The first time you open the page

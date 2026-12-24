@@ -207,7 +207,9 @@ class Track(BaseModel):
     energy = FloatField(null=True)       # 0.0 (calm/sleep) → 1.0 (intense/metal)
     valence = FloatField(null=True)      # 0.0 (dark/sad) → 1.0 (joyful/euphoric)
     popularity = FloatField(null=True)   # composite popularity score [0,1], recomputed in batch (stats_v2)
-    mood_edited_at = TimestampField(null=True, utc=True)  # set on MANUAL mood/energy/valence edit → locks the track against warmup overwrite
+    # default=None, or peewee stamps every new row with the time (its default for this
+    # field): from June to December 2026 all tracks were born locked, so none was enriched.
+    mood_edited_at = TimestampField(null=True, utc=True, default=None)  # set on MANUAL mood/energy/valence edit → locks the track against warmup overwrite
     published_at = CharField(null=True)  # episode publication date 'YYYY-MM-DD' (spoken content; feed/API formats vary)
     channel_id = CharField(null=True, index=True)  # → PodcastChannel.id (spoken content; one episode has exactly one channel)
     episode_key = CharField(null=True, index=True)  # Radio France episode-page id: the SAME episode reaches us as an RSS item and as an API episode, under different audio files

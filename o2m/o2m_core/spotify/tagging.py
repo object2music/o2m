@@ -1,8 +1,12 @@
 """Tags into energy, valence and mood: the tables, and the scoring."""
 
+import time
+from urllib.parse import quote, urlencode
+
 import requests
 
 import o2m_core.util as util
+from o2m_core.opentags import OpenTags, Unavailable, wikidata_genres
 
 
 class TaggingMixin:
@@ -250,192 +254,152 @@ class TaggingMixin:
         n = self._normalize_tag(name)
         return n in self._NOISE_TAGS or bool(self._NOISE_TAG_RE.match(n))
 
-    def _lastfm_get_top_tags(self, artist_name, max_tags=8, min_count=5):
-        """Fetch top tags for an artist from Last.fm API.
+    # ── Where tags come from ─────────────────────────────────────────────────
+    # Last.fm with a key it accepts, else open data that needs none (opentags): Wikidata
+    # for an artist, ListenBrainz for the rest.
+    # Last.fm keeps its API for Pro accounts since 2026-12-01: a key that worked for
+    # years answers "Pro Required", and it is asked again once a day.
 
-        Returns a list of tag name strings (up to max_tags), or None on error.
-        """
-        import requests as req
-        if not self._lastfm_api_key:
-            return None
+    _LASTFM_RETRY = 86400
+    _LASTFM_REFUSED = (10, 26, 33)   # invalid key, suspended key, Pro required
+
+    @property
+    def _open(self):
+        source = self.__dict__.get('_open_tags')
+        if source is None:
+            source = self._open_tags = OpenTags()
+        return source
+
+    def _lastfm_usable(self):
+        return bool(self._lastfm_api_key) and \
+            time.time() - self.__dict__.get('_lastfm_refused_at', 0) > self._LASTFM_RETRY
+
+    def _lastfm_call(self, method, timeout=8, **params):
+        """Last.fm's answer, a dict; {} when it does not know. None when it refuses the
+        key, and `_lastfm_usable` says no from then on. Raises Unavailable when it does
+        not answer: that is not "nothing known"."""
+        query = urlencode({**params, 'api_key': self._lastfm_api_key, 'format': 'json'}, quote_via=quote)
         try:
-            resp = req.get(
-                'https://ws.audioscrobbler.com/2.0/',
-                params={
-                    'method': 'artist.getTopTags',
-                    'artist': artist_name,
-                    'api_key': self._lastfm_api_key,
-                    'autocorrect': 1,
-                    'format': 'json',
-                },
-                timeout=8,
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-            tags = (data.get('toptags') or {}).get('tag') or []
-            if isinstance(tags, dict):
-                tags = [tags]
-            result = []
-            for t in tags:
-                name = (t.get('name') or '').strip().lower()
-                count = int(t.get('count') or 0)
-                if name and count >= min_count and not self._is_noise_tag(name):
-                    result.append(name)
-                if len(result) >= max_tags:
-                    break
-            return result
-        except Exception as e:
-            print(f"lastfm_get_top_tags({artist_name}): {e}")
+            data = requests.get(f'https://ws.audioscrobbler.com/2.0/?method={method}&{query}',
+                                timeout=timeout).json()
+        except (requests.RequestException, ValueError) as e:
+            raise Unavailable(f'Last.fm: {type(e).__name__}')
+        error = data.get('error')
+        if error in self._LASTFM_REFUSED:
+            self._lastfm_refused_at = time.time()
+            print(f"Last.fm refuses the key ({data.get('message')}): tags come from open data")
             return None
+        if error and error != 6:   # 6: no such artist, album or track
+            raise Unavailable(f"Last.fm: {data.get('message')}")
+        return data
 
-    def _lastfm_get_track_mood(self, artist_name, track_name, album_name=None,
-                               track_uri=None, album_id=None):
-        """Return (mood, energy, valence) for a track via Last.fm tags.
-
-        Fallback chain: track.getTopTags → album.getTopTags → artist genre cache → artist.getTopTags
-        track_uri / album_id: when provided, DB cache (TrackGenre / AlbumGenre) is checked before
-        calling the API, and results are persisted after a successful API call.
-        Returns (None, None, None) if Last.fm key absent or no signal found.
-        """
-        if not self._lastfm_api_key:
-            return None, None, None
-
-        def _score_mood(tags_wc):
-            # tags_wc: [(name, weight), ...] — weight = Last.fm count or 1 for equal weight
-            # Uses self._tag_mood_map: {normalized_tag: mood_cat} loaded from DB
-            scores = {'calm': 0, 'energetic': 0, 'dark': 0, 'happy': 0}
-            for tag, weight in tags_wc:
-                tn = self._normalize_tag(tag)
-                cat = self._tag_mood_map.get(tn)
-                if cat and cat in scores:
-                    scores[cat] += weight
-            best_cat = max(scores, key=scores.get)
-            return best_cat if scores[best_cat] > 0 else None
-
-        def _score_features(tags_wc):
-            # tags_wc: [(name, weight), ...] — weighted average of (energy, valence)
-            matches = [(e, v, w) for tag, w in tags_wc
-                       for k, (e, v) in self._TAG_FEATURES.items()
-                       if self._normalize_tag(tag) == k]
-            if not matches:
-                return None, None
-            total_w = sum(w for _, _, w in matches)
-            return (
-                round(sum(e * w for e, _, w in matches) / total_w, 3),
-                round(sum(v * w for _, v, w in matches) / total_w, 3),
-            )
-
-        def _finalize(mood, energy, valence):
-            """Derive mood from quadrant when energy/valence are available; tag-mood as fallback only."""
-            if energy is not None:
-                # 4-quadrant Russell circumplex: mood = f(energy, valence)
-                mood = util.mood_from_energy_valence(energy, valence)
-            # else: no features found → keep tag-based mood as fallback
-            return mood, energy, valence
-
-        # --- Primary: track.getTopTags (DB cache first) ---
-        if track_uri and self._db:
-            cached = self._db.get_track_genres(track_uri)
-            if cached:
-                energy, valence = _score_features(cached)
-                mood = None if energy is not None else _score_mood(cached)
-                if energy is not None or mood:
-                    return _finalize(mood, energy, valence)
-
-        try:
-            url = (
-                f"https://ws.audioscrobbler.com/2.0/?method=track.getTopTags"
-                f"&artist={requests.utils.quote(artist_name)}"
-                f"&track={requests.utils.quote(track_name)}"
-                f"&api_key={self._lastfm_api_key}&format=json"
-            )
-            resp = requests.get(url, timeout=5)
-            data = resp.json()
-            raw_tags = (data.get('toptags') or {}).get('tag') or []
-            if isinstance(raw_tags, dict):
-                raw_tags = [raw_tags]
-            tags_wc = [(t['name'], int(t.get('count', 0)))
-                       for t in raw_tags
-                       if int(t.get('count', 0)) >= 2
-                       and not self._is_noise_tag(t.get('name', ''))]
-            if tags_wc:
-                if track_uri and self._db:
-                    self._db.save_track_genres(track_uri, tags_wc)
-                energy, valence = _score_features(tags_wc)
-                mood = None if energy is not None else _score_mood(tags_wc)
-                if energy is not None or mood:
-                    return _finalize(mood, energy, valence)
-        except Exception:
-            pass
-
-        # --- Fallback 1: album.getTopTags (DB cache first) ---
-        if album_id and self._db:
-            cached = self._db.get_album_genres(album_id)
-            if cached:
-                energy, valence = _score_features(cached)
-                mood = None if energy is not None else _score_mood(cached)
-                if energy is not None or mood:
-                    return _finalize(mood, energy, valence)
-
-        if album_name:
+    def _tags_of(self, level, artist, track=None, album=None, artist_id=None):
+        """[(tag, count)] of a 'track', an 'album' or an 'artist', noise left out."""
+        if self._lastfm_usable():
+            if level == 'album' and not album:
+                return []
+            what = {'artist': artist}
+            if level != 'artist':
+                what[level] = track if level == 'track' else album
+            if level != 'track':
+                what['autocorrect'] = 1
+            data = self._lastfm_call(f'{level}.getTopTags', **what)
+            if data is not None:
+                rows = (data.get('toptags') or {}).get('tag') or []
+                rows = [rows] if isinstance(rows, dict) else rows
+                least = 5 if level == 'artist' else 2
+                tags = [((t.get('name') or '').strip(), int(t.get('count') or 0)) for t in rows]
+                return [(n, c) for n, c in tags if n and c >= least and not self._is_noise_tag(n)]
+        if level == 'artist' and artist_id:
             try:
-                url = (
-                    f"https://ws.audioscrobbler.com/2.0/?method=album.getTopTags"
-                    f"&artist={requests.utils.quote(artist_name)}"
-                    f"&album={requests.utils.quote(album_name)}"
-                    f"&autocorrect=1&api_key={self._lastfm_api_key}&format=json"
-                )
-                resp = requests.get(url, timeout=5)
-                data = resp.json()
-                raw_tags = (data.get('toptags') or {}).get('tag') or []
-                if isinstance(raw_tags, dict):
-                    raw_tags = [raw_tags]
-                tags_wc = [(t['name'], int(t.get('count', 0)))
-                           for t in raw_tags
-                           if int(t.get('count', 0)) >= 2
-                           and not self._is_noise_tag(t.get('name', ''))]
-                if tags_wc:
-                    if album_id and self._db:
-                        self._db.save_album_genres(album_id, tags_wc)
-                    energy, valence = _score_features(tags_wc)
-                    mood = None if energy is not None else _score_mood(tags_wc)
-                    if energy is not None or mood:
-                        return _finalize(mood, energy, valence)
+                genres = wikidata_genres([artist_id]).get(artist_id, [])
+            except Unavailable:
+                genres = []
+            genres = [(g, 1) for g in genres if not self._is_noise_tag(g)]
+            if genres:
+                return genres
+        return [(n, c) for n, c in self._open.tags(level, artist, track) if not self._is_noise_tag(n)]
+
+    def _prime_tags(self, pairs):
+        """Fetch the tags of [(artist, track)] together, when the source takes several."""
+        if pairs and self._lastfm_usable():
+            self._lastfm_call('artist.getTopTags', artist=pairs[0][0])   # is the key accepted?
+        if not self._lastfm_usable():
+            self._open.prime(pairs)
+
+    def _artist_top_tags(self, artist_name, titles=(), max_tags=8):
+        """The names of an artist's main tags. ListenBrainz finds an artist through a
+        song of theirs, hence `titles`."""
+        titles = list(titles) or [None]
+        for title in titles[:1] if self._lastfm_usable() else titles:
+            tags = self._tags_of('artist', artist_name, title)
+            if tags:
+                return [n.lower() for n, _count in tags[:max_tags]]
+        return []
+
+    def _score_mood(self, tags_wc):
+        """The mood category most of the tags [(name, weight)] speak for, else None."""
+        scores = {'calm': 0, 'energetic': 0, 'dark': 0, 'happy': 0}
+        for tag, weight in tags_wc:
+            cat = self._tag_mood_map.get(self._normalize_tag(tag))
+            if cat in scores:
+                scores[cat] += weight
+        best = max(scores, key=scores.get)
+        return best if scores[best] > 0 else None
+
+    def _score_features(self, tags_wc):
+        """(energy, valence): the weighted average of the tags that have one."""
+        matches = [(*self._TAG_FEATURES[n], w) for n, w in
+                   ((self._normalize_tag(tag), w) for tag, w in tags_wc) if n in self._TAG_FEATURES]
+        total = sum(w for _, _, w in matches)
+        if not total:
+            return None, None
+        return (round(sum(e * w for e, _, w in matches) / total, 3),
+                round(sum(v * w for _, v, w in matches) / total, 3))
+
+    def _get_track_mood(self, artist_name, track_name, album_name=None,
+                        track_uri=None, album_id=None):
+        """Return (mood, energy, valence) for a track, from its tags, else its album's,
+        else its artist's. At each step the database first, then the source, whose
+        answer is stored. (None, None, None) when nothing is known of it; raises
+        Unavailable when that could not be established."""
+        db = self._db
+        artist_id = None
+        if db:
+            try:
+                artist_id = self._resolve_artist_spotify_id(artist_name, allow_api=False)
             except Exception:
                 pass
-
-        # --- Fallback 2: artist genre cache DB (poids égaux) ---
-        try:
-            artist_id = self._resolve_artist_spotify_id(artist_name, allow_api=False)
-            if artist_id and self._db:
-                genres = self._db.get_artist_genres(artist_id)
-                if genres:
-                    genres_wc = [(g, 1) for g in genres]
-                    energy, valence = _score_features(genres_wc)
-                    mood = None if energy is not None else _score_mood(genres_wc)
-                    if energy is not None or mood:
-                        return _finalize(mood, energy, valence)
-        except Exception:
-            pass
-
-        # --- Fallback 3: artist.getTopTags direct Last.fm (poids égaux) ---
-        try:
-            artist_tags = self._lastfm_get_top_tags(artist_name, min_count=5) or []
-            if artist_tags:
-                # Store in ArtistGenre for future cache hits, regardless of mood result
+        steps = (
+            ('track', track_uri, 'get_track_genres', 'save_track_genres'),
+            ('album', album_id, 'get_album_genres', 'save_album_genres'),
+            ('artist', artist_id, 'get_artist_genres', 'save_artist_genres'),
+        )
+        failed = None
+        for level, key, read, write in steps:
+            for cached in (True, False):
                 try:
-                    a_id = self._resolve_artist_spotify_id(artist_name, allow_api=False)
-                    if a_id and self._db:
-                        self._db.save_artist_genres(a_id, artist_tags)
-                except Exception:
-                    pass
-                artist_wc = [(t, 1) for t in artist_tags]
-                energy, valence = _score_features(artist_wc)
-                mood = None if energy is not None else _score_mood(artist_wc)
-                if energy is not None or mood:
-                    return _finalize(mood, energy, valence)
-        except Exception:
-            pass
-
+                    if cached:
+                        tags = getattr(db, read)(key) if db and key else []
+                    else:
+                        tags = self._tags_of(level, artist_name, track_name, album_name, artist_id)
+                except Unavailable as e:
+                    failed = e
+                    continue
+                if level == 'artist':   # equal weights: the database keeps names alone
+                    names = [t if isinstance(t, str) else t[0] for t in tags][:None if cached else 8]
+                    tags = [(n, 1) for n in names]
+                if not tags:
+                    continue
+                if not cached and db and key:
+                    getattr(db, write)(key, names if level == 'artist' else tags)
+                energy, valence = self._score_features(tags)
+                if energy is not None:
+                    # 4-quadrant Russell circumplex: mood = f(energy, valence)
+                    return util.mood_from_energy_valence(energy, valence), energy, valence
+                mood = self._score_mood(tags)
+                if mood:
+                    return mood, None, None
+        if failed:
+            raise failed
         return None, None, None
