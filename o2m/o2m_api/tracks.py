@@ -4,7 +4,7 @@
 from flask import request
 
 from o2m_core import boxdirectives as bdir, util
-from o2m_core.spotifyhandler import SpotifyRateLimited
+from o2m_core.spotify.common import SpotifyRateLimited
 
 
 def register(api, ctx):

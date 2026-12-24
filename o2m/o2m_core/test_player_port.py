@@ -29,7 +29,8 @@ from o2m_core.player import (
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 # What drives the player: the core logic and the Flask shell with its route modules.
 _SOURCES = (_ROOT / "main.py", *sorted((_ROOT / "o2m_api").glob("*.py")),
-            _ROOT / "o2m_core" / "o2mtomopidy.py")
+            _ROOT / "o2m_core" / "o2mtomopidy.py",
+            *sorted((_ROOT / "o2m_core" / "engine").glob("*.py")))
 
 # `mopidyHandler.<ns>.<method>` in the core, `mopidy.<ns>.<method>(` in the shell.
 # The second needs the trailing paren: `mopidy.<something>` also matches module

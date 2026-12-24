@@ -5,6 +5,7 @@ import threading
 import unittest
 from unittest import mock
 
+import spotipy
 from peewee import SqliteDatabase
 from spotipy.oauth2 import SpotifyOauthError
 
@@ -62,7 +63,7 @@ class TestPlaylistsFallback(unittest.TestCase):
 
     def test_rate_limit_met_on_the_listing_is_remembered(self):
         sp = mock.Mock()
-        sp.current_user_playlists.side_effect = sh.spotipy.SpotifyException(429, -1, 'slow')
+        sp.current_user_playlists.side_effect = spotipy.SpotifyException(429, -1, 'slow')
         h = handler(sp, self.db)
         h._on_rate_limit = mock.Mock()
         self.check_cached(h)
@@ -90,8 +91,8 @@ class TestReconnect(unittest.TestCase):
         auth.validate_token.side_effect = answers
         cache = mock.Mock()
         cache.get_cached_token.return_value = {'scope': 'x'}
-        for p in (mock.patch.object(sh.spotipy.oauth2, 'SpotifyOAuth', return_value=auth),
-                  mock.patch.object(sh.spotipy.cache_handler, 'CacheFileHandler', return_value=cache)):
+        for p in (mock.patch.object(spotipy.oauth2, 'SpotifyOAuth', return_value=auth),
+                  mock.patch.object(spotipy.cache_handler, 'CacheFileHandler', return_value=cache)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -139,7 +140,7 @@ class TestReconnect(unittest.TestCase):
 
     def test_one_thread_at_a_time(self):
         h = handler()
-        with mock.patch.object(sh.threading, 'Thread') as thread:
+        with mock.patch.object(threading, 'Thread') as thread:
             h._start_reconnect()
             h._start_reconnect()
             thread.assert_called_once()
