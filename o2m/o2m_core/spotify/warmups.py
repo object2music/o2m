@@ -4,13 +4,15 @@ import time
 
 import spotipy
 
+from o2m_core.opentags import Unavailable, wikidata_genres
+
 
 class WarmupsMixin:
 
     # ─── Cache health ──────────────────────────────────────────────────────────
 
     # TTL (days) between warmup runs per entity type
-    _WARMUP_TTL = {'liked': 7, 'artists': 7, 'albums': 7, 'playlist_tracks': 3, 'genres': 14, 'moods': 30, 'mood_retry': 1, 'mood_retry_all': 1, 'spotify_features': 7}
+    _WARMUP_TTL = {'liked': 7, 'artists': 7, 'albums': 7, 'playlist_tracks': 3, 'genres': 14, 'moods': 30, 'mood_retry': 1, 'spotify_features': 7}
     def fetch_spotify_totals(self):
         """Fetch Spotify totals (liked, artists, albums, playlists) and store in CacheMeta.
         Called once at startup; safe to call again to refresh.
@@ -240,13 +242,9 @@ class WarmupsMixin:
         return None
 
     def warmup_artist_genres(self):
-        """Fetch genres for up to 30 artists not yet in ArtistGenre via Last.fm API.
-
-        Falls back to sp.search() if no Last.fm API key is configured.
-        Conservative: 0.3s sleep between calls (Last.fm allows 5 req/s).
-        Not run automatically — only triggered via /api/warmup_genres or /api/diag/genres.
-        Returns a dict of results for diagnostic use.
-        """
+        """Fetch genres for up to 30 artists not yet in ArtistGenre, from Last.fm, or
+        from Wikidata then ListenBrainz (`_tags_of`). Run by warmup_cache, /api/warmup_genres and
+        /api/diag/genres. Returns a dict of results for diagnostic use."""
         if not self._db:
             return {'error': 'no db'}
         from o2m_core.o2mmodels import ArtistGenre, Artist
@@ -257,72 +255,38 @@ class WarmupsMixin:
             return {'genre_entries_before': existing_before, 'genre_entries_after': existing_before,
                     'artists_checked': [], 'count_with_genres': 0, 'count_without': 0}
 
-        use_lastfm = bool(self._lastfm_api_key)
-        source = 'lastfm' if use_lastfm else 'spotify_search'
+        source = 'Last.fm' if self._lastfm_usable() else 'open data'
         print(f"warmup_artist_genres: {existing_before} genre entries, fetching for {len(artist_ids)} artists via {source}")
         count = 0
         no_genre_count = 0
         artists_checked = []
-
-        for artist_id in artist_ids:
-            if not use_lastfm and self._is_rate_limited():
-                print("warmup_artist_genres: rate-limited, aborting")
-                break
+        names = {a.id: a.name for a in Artist.select(Artist.id, Artist.name).where(Artist.id.in_(artist_ids))}
+        titles = self._db.get_artist_track_names(artist_ids)
+        known = {}
+        if not self._lastfm_usable():
             try:
-                try:
-                    artist_name = Artist.get_by_id(artist_id).name
-                except Exception:
-                    artist_name = None
-
-                if not artist_name:
-                    artists_checked.append({'id': artist_id, 'name': artist_id, 'genres_raw': None, 'skip': 'no_name'})
+                known = {i: [g for g in genres if not self._is_noise_tag(g)]
+                         for i, genres in wikidata_genres(artist_ids).items()}
+            except Unavailable as e:
+                print(f"warmup_artist_genres: {e}")
+        artist_ids.sort(key=lambda i: not known.get(i))   # an outage below stops the rest only
+        try:
+            for n, artist_id in enumerate(artist_ids):
+                if not known.get(artist_id) and (n == 0 or known.get(artist_ids[n - 1])):
+                    self._prime_tags([(names[i], t) for i in artist_ids[n:] for t in titles.get(i, [])])
+                genres = known.get(artist_id) or self._artist_top_tags(
+                    names[artist_id], titles.get(artist_id, []))
+                artists_checked.append({'id': artist_id, 'name': names[artist_id], 'genres_raw': genres})
+                if genres:
+                    self._db.save_artist_genres(artist_id, genres)
+                    count += 1
+                    print(f"  genres: {names[artist_id]} → {genres[:3]}")
+                else:
                     no_genre_count += 1
-                    continue
-
-                if use_lastfm:
-                    genres = self._lastfm_get_top_tags(artist_name)
-                    artists_checked.append({'id': artist_id, 'name': artist_name, 'genres_raw': genres, 'source': 'lastfm'})
-                    if genres:
-                        self._db.save_artist_genres(artist_id, genres)
-                        count += 1
-                        print(f"  genres: {artist_name} → {genres[:3]}")
-                    else:
-                        no_genre_count += 1
+                if self._lastfm_usable():
                     time.sleep(0.3)
-                else:
-                    # Fallback: Spotify search (may return empty genres)
-                    results = self.sp.search(q=f'artist:{artist_name}', type='artist', limit=5)
-                    items = (results.get('artists') or {}).get('items') or []
-                    match = next((a for a in items if a['id'] == artist_id), None)
-                    if match:
-                        genres = match.get('genres') or []
-                        artists_checked.append({'id': artist_id, 'name': artist_name, 'genres_raw': genres, 'source': 'spotify'})
-                        if genres:
-                            self._db.save_artist_genres(artist_id, genres)
-                            self._cache_artist(match)
-                            count += 1
-                            print(f"  genres: {artist_name} → {genres[:3]}")
-                        else:
-                            no_genre_count += 1
-                    else:
-                        artists_checked.append({'id': artist_id, 'name': artist_name, 'genres_raw': None, 'skip': 'no_search_match'})
-                        no_genre_count += 1
-                    time.sleep(0.5)
-
-            except spotipy.SpotifyException as e:
-                artists_checked.append({'id': artist_id, 'name': artist_id, 'error': str(e)})
-                if e.http_status == 429:
-                    self._on_rate_limit(e)
-                    print("warmup_artist_genres: rate-limited, aborting")
-                    break
-                elif e.http_status == 403:
-                    print("warmup_artist_genres: endpoint returned 403, aborting")
-                    break
-                else:
-                    print(f"warmup_artist_genres error ({artist_id}): {e}")
-            except Exception as e:
-                artists_checked.append({'id': artist_id, 'name': artist_id, 'error': str(e)})
-                print(f"warmup_artist_genres error ({artist_id}): {e}")
+        except Unavailable as e:
+            print(f"warmup_artist_genres: stopping, {e}")
 
         existing_after = ArtistGenre.select().count()
         print(f"warmup_artist_genres: done — {count} with genres, {no_genre_count} without, out of {len(artist_ids)}")
@@ -416,129 +380,74 @@ class WarmupsMixin:
         print(f"warmup_spotify_features: session total {total_assigned} assigned, {remaining} remaining")
         return total_assigned, remaining
 
-    def warmup_track_moods(self, batch_size=50, max_batches=1):
-        """Fetch Last.fm mood for tracks that don't have one yet.
-
-        Processes up to batch_size*max_batches tracks; stops early if rate-limited or all done.
-        Returns (assigned, remaining) counts.
-        Smart TTL activates only when all tracks are covered.
-        """
-        if not self._db or not self._lastfm_api_key:
-            print("warmup_track_moods: skipped (no DB or no Last.fm key)")
-            return 0, 0
-
-        total_assigned = 0
-        for batch_num in range(max_batches):
-            if self._is_rate_limited():
-                print("warmup_track_moods: rate-limited, stopping")
-                break
-
-            tracks = self._db.get_tracks_without_mood(limit=batch_size)
-            if not tracks:
-                self._db.set_cache_meta('warmup_moods_at', 1)
-                print("warmup_track_moods: all tracks have features, TTL set (30 days)")
-                return total_assigned, 0
-
-            print(f"warmup_track_moods: batch {batch_num+1}/{max_batches} — {len(tracks)} tracks via Last.fm")
-            batch_assigned = 0
-            for uri, track_name, artist_name, album_name, album_id in tracks:
-                if self._is_rate_limited():
-                    break
-                try:
-                    mood, energy, valence = self._lastfm_get_track_mood(
-                        artist_name, track_name, album_name, track_uri=uri, album_id=album_id)
-                    if mood or energy is not None:
-                        self._db.update_track_features(uri, mood=mood, energy=energy, valence=valence)
-                        batch_assigned += 1
-                        print(f"  {artist_name} – {track_name} → mood={mood} e={energy} v={valence}")
-                    else:
-                        # Mark as attempted so it isn't retried endlessly this session
-                        self._db.update_track_features(uri, mood='_')
+    def _mood_batch(self, tracks, mark):
+        """Look for the mood of [(uri, title, artist, album, album_id)]; `mark` files
+        those nothing is known of as '_', and leaves out those a source failed on.
+        Returns how many got one."""
+        done, down = 0, None
+        try:
+            self._prime_tags([(artist, title) for _uri, title, artist, _album, _id in tracks])
+        except Unavailable as e:   # what the database holds of the artist may do
+            down = e
+        for uri, title, artist, album, album_id in tracks:
+            try:
+                mood, energy, valence = self._get_track_mood(
+                    artist, title, album, track_uri=uri, album_id=album_id)
+                if mood or energy is not None:
+                    self._db.update_track_features(uri, mood=mood, energy=energy, valence=valence)
+                    done += 1
+                    print(f"  {artist} – {title} → mood={mood} e={energy} v={valence}")
+                elif mark:
+                    self._db.update_track_features(uri, mood='_')
+                if self._lastfm_usable():
                     time.sleep(0.25)
-                except Exception as e:
-                    print(f"warmup_track_moods error ({track_name}): {e}")
+            except Unavailable as e:
+                down = e
+            except Exception as e:
+                print(f"mood of {title}: {e}")
+        if down:
+            print(f"moods: {down}")
+        return done
 
-            total_assigned += batch_assigned
-            print(f"warmup_track_moods: batch done — {batch_assigned}/{len(tracks)} assigned")
+    def _mood_batches(self, name, read, batch_size, max_batches, mark=False):
+        """Up to max_batches of what `read(limit=)` gives. Returns (found, whether there
+        was nothing to read). Read once: those a failing source leaves out would come
+        first again and hide the others."""
+        tracks = read(limit=batch_size * max_batches)
+        total = 0
+        for i in range(0, len(tracks), batch_size):
+            batch = tracks[i:i + batch_size]
+            print(f"{name}: {len(batch)} tracks")
+            found = self._mood_batch(batch, mark)
+            total += found
+            print(f"{name}: batch done — {found}/{len(batch)} found")
+        return total, not tracks
 
+    def warmup_track_moods(self, batch_size=50, max_batches=1):
+        """Fetch a mood for tracks that don't have one yet, the most played first.
+        Returns (assigned, remaining) counts. Smart TTL activates only when all tracks
+        are covered."""
+        if not self._db:
+            return 0, 0
+        total, complete = self._mood_batches(
+            'warmup_track_moods', self._db.get_tracks_without_mood, batch_size, max_batches, mark=True)
+        if complete:
+            self._db.set_cache_meta('warmup_moods_at', 1)
+            print("warmup_track_moods: all tracks have features, TTL set (30 days)")
+            return total, 0
         remaining = self._db.count_tracks_without_mood()
-        print(f"warmup_track_moods: session total {total_assigned} assigned, {remaining} remaining")
-        return total_assigned, remaining
+        print(f"warmup_track_moods: session total {total} assigned, {remaining} remaining")
+        return total, remaining
 
     def warmup_retry_sentinels(self, batch_size=50, max_batches=2):
-        """Re-process tracks with mood='_' whose artist now has genres in DB.
-
-        These tracks were marked as 'no data' before artist genres were populated.
-        With the new fallback 2 (direct artist.getTopTags), they can now be resolved.
-        """
-        if not self._db or not self._lastfm_api_key:
+        """Try tracks marked '_' (nothing known) again: a few at random at each start,
+        since tags are added every day and a source changes. In a fixed order the
+        same hundred were asked for ever."""
+        if not self._db:
             return 0
-        total = 0
-        for batch_num in range(max_batches):
-            if self._is_rate_limited():
-                break
-            tracks = self._db.get_sentinel_tracks_with_artist_genres(limit=batch_size)
-            if not tracks:
-                print("warmup_retry_sentinels: no eligible sentinel tracks remaining")
-                break
-            print(f"warmup_retry_sentinels: batch {batch_num+1}/{max_batches} — {len(tracks)} tracks")
-            batch_assigned = 0
-            for uri, track_name, artist_name, album_name, album_id in tracks:
-                if self._is_rate_limited():
-                    break
-                try:
-                    mood, energy, valence = self._lastfm_get_track_mood(
-                        artist_name, track_name, album_name, track_uri=uri, album_id=album_id)
-                    if mood or energy is not None:
-                        self._db.update_track_features(uri, mood=mood, energy=energy, valence=valence)
-                        batch_assigned += 1
-                        print(f"  retry: {artist_name} – {track_name} → mood={mood} e={energy} v={valence}")
-                    time.sleep(0.25)
-                except Exception as e:
-                    print(f"warmup_retry_sentinels error ({track_name}): {e}")
-            total += batch_assigned
-            print(f"warmup_retry_sentinels: batch done — {batch_assigned}/{len(tracks)} resolved")
+        total, _ = self._mood_batches(
+            'warmup_retry_sentinels', self._db.get_sentinel_tracks, batch_size, max_batches)
         print(f"warmup_retry_sentinels: done — {total} total resolved")
-        return total
-
-    def warmup_retry_all_sentinels(self, batch_size=50, max_batches=5):
-        """Re-process ALL tracks with mood='_', not just those with cached artist genres.
-
-        Runs the full _lastfm_get_track_mood chain (track → album → artist cache → artist API).
-        Effective now that:
-        - thresholds are lower (count >= 2 for tracks/albums, >= 5 for artists)
-        - artist tags from Fallback 3 are stored in ArtistGenre for future hits
-        Tracks still unresolved keep mood='_'.
-        """
-        if not self._db or not self._lastfm_api_key:
-            return 0
-        total = 0
-        for batch_num in range(max_batches):
-            if self._is_rate_limited():
-                break
-            tracks = self._db.get_all_sentinel_tracks(limit=batch_size)
-            if not tracks:
-                print("warmup_retry_all_sentinels: no sentinel tracks remaining")
-                break
-            print(f"warmup_retry_all_sentinels: batch {batch_num+1}/{max_batches} — {len(tracks)} tracks")
-            batch_assigned = 0
-            for uri, track_name, artist_name, album_name, album_id in tracks:
-                if self._is_rate_limited():
-                    break
-                try:
-                    mood, energy, valence = self._lastfm_get_track_mood(
-                        artist_name, track_name, album_name, track_uri=uri, album_id=album_id)
-                    if mood or energy is not None:
-                        self._db.update_track_features(uri, mood=mood, energy=energy, valence=valence)
-                        batch_assigned += 1
-                        print(f"  resolved: {artist_name} – {track_name} → mood={mood} e={energy} v={valence}")
-                    # Do NOT re-mark as '_' here — leave sentinel as-is so we retry next run
-                    time.sleep(0.3)
-                except Exception as e:
-                    print(f"warmup_retry_all_sentinels error ({track_name}): {e}")
-            total += batch_assigned
-            print(f"warmup_retry_all_sentinels: batch done — {batch_assigned}/{len(tracks)} resolved")
-        print(f"warmup_retry_all_sentinels: done — {total} total resolved")
         return total
 
     def fetch_isrcs(self, uris, max_calls=100, pause=1.0):
@@ -575,31 +484,41 @@ class WarmupsMixin:
             time.sleep(pause)
         return got
 
+    # The passes that read tags and never ask Spotify.
+    _WITHOUT_SPOTIFY = ('genres', 'moods', 'mood_retry')
+
     def warmup_cache(self, discover_level=5):
         """Orchestrate all warmup passes based on should_warmup() decision.
-        Designed to run in a background thread at startup."""
+        Designed to run in a background thread at startup.
+
+        With no Spotify (not signed in, rate limited) its passes are left out and the
+        others run; one that fails does not stop the next."""
         print(f"warmup_cache: starting (dl={discover_level})")
-        self.fetch_spotify_totals()
+        if self.sp is not None:
+            self.fetch_spotify_totals()
         for entity_type, method in [
             ('liked',           self.warmup_liked_tracks),
             ('albums',          self.warmup_saved_albums),
             ('artists',         self.sync_followed_artists),      # already pages + caches
             ('playlist_tracks', self.cache_all_playlists),
-            ('genres',            self.warmup_artist_genres),       # 30/run via Last.fm; repeats until all done
+            ('genres',            self.warmup_artist_genres),       # 30/run; repeats until all done
             ('spotify_features',  lambda: self.warmup_spotify_features(batch_size=100, max_batches=5)),  # up to 500/startup via Spotify
-            ('moods',             lambda: self.warmup_track_moods(batch_size=50, max_batches=5)),  # up to 250/startup via Last.fm fallback
-            ('mood_retry',        lambda: self.warmup_retry_sentinels(batch_size=50, max_batches=2)),  # retry '_' with cached artist genres
-            ('mood_retry_all',    lambda: self.warmup_retry_all_sentinels(batch_size=50, max_batches=2)),  # broader: all sentinels via full chain
+            ('moods',             lambda: self.warmup_track_moods(batch_size=50, max_batches=5)),  # up to 250/startup, from tags
+            ('mood_retry',        lambda: self.warmup_retry_sentinels(batch_size=50, max_batches=4)),  # '_' again, at random
         ]:
-            if self._is_rate_limited():
-                print(f"warmup_cache: rate-limited, stopping before {entity_type}")
-                break
-            if self.should_warmup(entity_type, discover_level):
-                print(f"warmup_cache: running warmup for {entity_type}")
-                method()
-                # Save warmup timestamp for entities whose methods don't do it themselves
-                if entity_type == 'artists' and self._db:
-                    self._db.set_cache_meta('warmup_artists_at', 1)
-            else:
+            if entity_type not in self._WITHOUT_SPOTIFY and (self.sp is None or self._is_rate_limited()):
+                print(f"warmup_cache: no Spotify, leaving out {entity_type}")
+                continue
+            if not self.should_warmup(entity_type, discover_level):
                 print(f"warmup_cache: {entity_type} cache is rich enough, skipping")
+                continue
+            print(f"warmup_cache: running warmup for {entity_type}")
+            try:
+                method()
+            except Exception as e:
+                print(f"warmup_cache: {entity_type} failed: {type(e).__name__}: {e}")
+                continue
+            # Save warmup timestamp for entities whose methods don't do it themselves
+            if entity_type == 'artists' and self._db:
+                self._db.set_cache_meta('warmup_artists_at', 1)
         print("warmup_cache: done")

@@ -1,9 +1,12 @@
-"""What to play after a track, from Last.fm's similar artists and tags."""
+"""What to play after a track, from similar artists and tags."""
 
 import random
+import threading
 import time
 
 import spotipy
+
+from o2m_core.opentags import Unavailable
 
 
 class RecommendMixin:
@@ -13,14 +16,14 @@ class RecommendMixin:
     ):
         """Replacement for Spotify's removed /recommendations endpoint.
 
-        Primary path: Last.fm artist.getSimilar (collaborative filtering).
+        Primary path: similar artists, from Last.fm or ListenBrainz (`_similar_artists`).
           - Seed artists resolved from tracks/artists/genres.
           - Similar artists mixed: followed (low DL) vs external (high DL).
           - External artists resolved DB-first, sp.search() fallback up to budget.
 
-        Fallback (no Last.fm key, or similar list empty):
+        Fallback (similar list empty):
           - Genre overlap scoring on local cache.
-          - External discovery via Last.fm tag.getTopArtists (or sp.search as last resort).
+          - External discovery via Last.fm tag.getTopArtists, with a key it accepts.
         """
         try:
             seed_artist_ids = set()
@@ -61,24 +64,24 @@ class RecommendMixin:
                 ids = seed_artists if isinstance(seed_artists, list) else [seed_artists]
                 seed_artist_ids.update(self.normalize_spotify_id(i) for i in ids if i)
 
-            # ── 2. Seed artist names for Last.fm lookup ─────────────────────
-            seed_artist_names = []
+            # ── 2. Seed artist names ─────────────────────
+            seed_artist_names = []   # [(id, name)]
             if self._db:
                 for artist_id in list(seed_artist_ids)[:3]:
                     cached = self._db.get_artist(artist_id)
                     if cached and cached.name:
-                        seed_artist_names.append(cached.name)
+                        seed_artist_names.append((artist_id, cached.name))
 
             followed = self.get_all_followed_artists()
             followed_set = set(followed)
 
-            # ── 3. PRIMARY: Last.fm artist.getSimilar ───────────────────────
+            # ── 3. PRIMARY: similar artists ───────────────────────
             artist_pool = []
-            if self._lastfm_api_key and seed_artist_names:
+            if seed_artist_names:
                 # Collect and merge similar artists from up to 2 seed artists
                 merged = {}  # name → max score
-                for name in seed_artist_names[:2]:
-                    for similar_name, score in self._lastfm_get_similar_artists(name, limit=40):
+                for artist_id, name in seed_artist_names[:2]:
+                    for similar_name, score in self._similar_artists(name, artist_id):
                         if similar_name not in merged or score > merged[similar_name]:
                             merged[similar_name] = score
 
@@ -114,7 +117,7 @@ class RecommendMixin:
                     )
                     random.shuffle(pool)
                     artist_pool = pool
-                    print(f"get_recommendations: lastfm similar → {len(resolved_followed)} followed, "
+                    print(f"get_recommendations: similar artists → {len(resolved_followed)} followed, "
                           f"{len(resolved_external)} external; pool={len(artist_pool)}")
 
             # ── 4. FALLBACK: genre overlap on local cache ───────────────────
@@ -150,7 +153,7 @@ class RecommendMixin:
                 n_external = discover_level * 10
                 if n_external > 0 and target_genres and not self._is_rate_limited():
                     external_ids = []
-                    if self._lastfm_api_key:
+                    if self._lastfm_usable():
                         for genre in list(target_genres)[:3]:
                             if len(external_ids) >= n_external:
                                 break
@@ -218,59 +221,43 @@ class RecommendMixin:
             print(f"Recommendation fallback error: {e}")
             return []
 
-    def _lastfm_get_similar_artists(self, artist_name, limit=40):
-        """Return [(name, match_score), ...] from Last.fm artist.getSimilar, sorted by score desc."""
-        import requests as req
-        if not self._lastfm_api_key or not artist_name:
-            return []
+    # How long a recommendation waits for ListenBrainz (two requests, 1 to 4 s each).
+    _SIMILAR_WAIT = 6
+
+    def _similar_artists(self, name, artist_id, limit=40):
+        """[(name, 0..1)], the nearest first; [] when nobody could say."""
         try:
-            resp = req.get(
-                'https://ws.audioscrobbler.com/2.0/',
-                params={
-                    'method': 'artist.getSimilar',
-                    'artist': artist_name,
-                    'api_key': self._lastfm_api_key,
-                    'autocorrect': 1,
-                    'limit': limit,
-                    'format': 'json',
-                },
-                timeout=8,
-            )
-            if resp.status_code != 200:
-                return []
-            data = resp.json()
-            artists = (data.get('similarartists') or {}).get('artist') or []
-            if isinstance(artists, dict):
-                artists = [artists]
-            return [(a['name'], float(a.get('match', 0))) for a in artists if a.get('name')]
-        except Exception as e:
-            print(f"lastfm_get_similar_artists({artist_name}): {e}")
+            if self._lastfm_usable():
+                data = self._lastfm_call('artist.getSimilar', artist=name, autocorrect=1, limit=limit)
+                if data is not None:
+                    rows = (data.get('similarartists') or {}).get('artist') or []
+                    rows = [rows] if isinstance(rows, dict) else rows
+                    return [(a['name'], float(a.get('match', 0))) for a in rows if a.get('name')]
+        except Unavailable as e:
+            print(f"similar artists of {name}: {e}")
             return []
+        # ListenBrainz has slow minutes and this may be what the music waits for: past
+        # the delay the answer goes to memory, for the next track of that artist.
+        found = []
+
+        def ask():
+            try:
+                found.extend(self._open.similar(name, titles))
+            except Exception as e:
+                print(f"similar artists of {name}: {e}")
+        titles = self._db.get_artist_track_names([artist_id]).get(artist_id, []) if self._db else []
+        worker = threading.Thread(target=ask, daemon=True)
+        worker.start()
+        worker.join(self._SIMILAR_WAIT)
+        return found[:limit]
 
     def _lastfm_get_tag_artists(self, tag, limit=20):
-        """Return [artist_name, ...] from Last.fm tag.getTopArtists."""
-        import requests as req
-        if not self._lastfm_api_key or not tag:
-            return []
+        """[artist_name, ...] from Last.fm tag.getTopArtists."""
         try:
-            resp = req.get(
-                'https://ws.audioscrobbler.com/2.0/',
-                params={
-                    'method': 'tag.getTopArtists',
-                    'tag': tag,
-                    'api_key': self._lastfm_api_key,
-                    'limit': limit,
-                    'format': 'json',
-                },
-                timeout=8,
-            )
-            if resp.status_code != 200:
-                return []
-            data = resp.json()
-            artists = (data.get('topartists') or {}).get('artist') or []
-            if isinstance(artists, dict):
-                artists = [artists]
-            return [a['name'] for a in artists if a.get('name')]
-        except Exception as e:
-            print(f"lastfm_get_tag_artists({tag}): {e}")
+            data = self._lastfm_call('tag.getTopArtists', tag=tag, limit=limit) or {}
+        except Unavailable as e:
+            print(f"artists tagged {tag}: {e}")
             return []
+        rows = (data.get('topartists') or {}).get('artist') or []
+        rows = [rows] if isinstance(rows, dict) else rows
+        return [a['name'] for a in rows if a.get('name')]
