@@ -21,7 +21,7 @@ oct. 27 23:49:23 pi mopidy[671]: INFO [MainThread] mopidy.commands Starting Mopi
 
 ALIVE = """\
 oct. 28 22:06:23 pi mopidy[24441]: INFO [MainThread] mopidy.commands Starting Mopidy backends: SpotifyBackend, TuneInBackend, YouTubeBackend
-oct. 28 22:06:25 pi mopidy[24441]: INFO [SpotifyBackend-3 (_actor_loop)] mopidy_spotify.web Logged into Spotify Web API as 1181464119
+oct. 28 22:06:25 pi mopidy[24441]: INFO [SpotifyBackend-3 (_actor_loop)] mopidy_spotify.web Logged into Spotify Web API as 1234567890
 oct. 28 22:06:25 pi mopidy[24441]: INFO [SpotifyBackend-3 (_actor_loop)] mopidy_spotify.playlists Refreshing 41 Spotify playlists in background
 """
 
@@ -40,7 +40,7 @@ class TestTheVerdictComesFromMopidysOwnWords(unittest.TestCase):
         account. Reading the first line would restart a healthy Mopidy."""
         self.assertEqual(mw.spotify_verdict(
             "ERROR mopidy_spotify.web Retrying https://auth.mopidy.com/spotify/token in 0.500 seconds.\n"
-            "INFO mopidy_spotify.web Logged into Spotify Web API as 1181464119\n"), 'alive')
+            "INFO mopidy_spotify.web Logged into Spotify Web API as 1234567890\n"), 'alive')
 
     def test_a_failure_after_a_success_is_dead(self):
         self.assertEqual(mw.spotify_verdict(

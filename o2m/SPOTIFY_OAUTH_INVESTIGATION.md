@@ -56,9 +56,9 @@ produire le token. On n'enlève rien, on **ajoute la couche user** par-dessus.
 
 | Clé .env (o2m_1) | Rôle | Devenir dans l'unification |
 |---|---|---|
-| `SPOTIFY_CLIENT_ID` = `f650d733-…` (UUID) + `SPOTIFY_CLIENT_SECRET` | app **mopidy-spotify** (`mopidy.conf [spotify] client_id`) : client_credentials metadata + identité librespot | reste pour la metadata ; le **streaming** prend le blob minté via l'OAuth user |
-| `SPOTIPY_CLIENT_ID` = `2c8b31fd…` (32 hex) + `SPOTIPY_CLIENT_SECRET` | app **Web API o2m (Spotipy)** | **= l'app de l'OAuth unifié** (on lui ajoute le scope `streaming` + redirect HTTPS) |
-| `SPOTIPY_REDIRECT_URI` = `http://109.7.238.172:6691/api/spotipy_init` | redirect du flow Spotipy **existant** | → **`https://<sous-domaine>/api/spotipy_init`** (HTTPS, par instance) |
+| `SPOTIFY_CLIENT_ID` = a UUID + `SPOTIFY_CLIENT_SECRET` | app **mopidy-spotify** (`mopidy.conf [spotify] client_id`) : client_credentials metadata + identité librespot | reste pour la metadata ; le **streaming** prend le blob minté via l'OAuth user |
+| `SPOTIPY_CLIENT_ID` = 32 hex digits + `SPOTIPY_CLIENT_SECRET` | app **Web API o2m (Spotipy)** | **= l'app de l'OAuth unifié** (on lui ajoute le scope `streaming` + redirect HTTPS) |
+| `SPOTIPY_REDIRECT_URI` = `http://<machine>:<port>/api/spotipy_init` | redirect du flow Spotipy **existant** | → **`https://<sous-domaine>/api/spotipy_init`** (HTTPS, par instance) |
 | `SPOTIFY_USERNAME` / `SPOTIFY_PASSWORD` | legacy (déprécié mopidy-spotify 5.x) | inutilisé pour l'auth |
 
 **Le scaffolding existe déjà** : `main.py:/api/spotipy_init` fait le flow Authorization Code complet
@@ -78,7 +78,7 @@ scope **`streaming`** + **fan-out** du token vers les 3 consommateurs.
    son sous-domaine de redirect.
 
 ⚠️ À valider au spike : un token issu de l'app **SPOTIPY** (avec `streaming`) suffit-il à librespot
-même si `mopidy.conf client_id` = app **mopidy** (f650d733) ? Sinon → pointer `mopidy.conf client_id`
+même si `mopidy.conf client_id` = app **mopidy** ? Sinon → pointer `mopidy.conf client_id`
 sur l'app SPOTIPY (full consolidation 1 app).
 
 ## Le vrai problème à résoudre
@@ -119,7 +119,7 @@ Protocole : OAuth unifié sur o2m_6 → token user (scope `streaming`) dans `.ca
 on vide `credentials-cache/` ; on patche `backend.py:on_source_setup` pour passer **le token user**
 (au lieu de `web_client.token()` = client_credentials) ; lecture d'un `spotify:track`.
 
-Résultat : **lecture `playing` + `credentials.json` minté** (`auth_type:1`, `username:1181464119`).
+Résultat : **lecture `playing` + `credentials.json` minté** (`auth_type:1`, `username:<account>`).
 → **Un token user `streaming` fourni au gst-plugin (librespot) authentifie, streame ET génère le
 blob réutilisable durable.** C'est la voie retenue.
 

@@ -223,13 +223,13 @@ CREATE TABLE IF NOT EXISTS `cachemeta` (
 -- ============================================================
 
 INSERT INTO `box` (`uid`, `description`, `favorite`, `public`, `data`, `data_alt`, `read_count`, `last_read_date`, `option_type`, `option_sort`, `option_duration`, `option_max_results`, `option_discover_level`, `user`) VALUES
-('mopidy_box',              'mopidy_box',            0, 1, 'mopidy_box',                                                      NULL, 0,   1621086457, 'new_mopidy', NULL,      NULL, 30, 3, '1181464119'),
-('trash_demo',              'Trash',                 0, 0, 'spotify:playlist:4CAjrciXNfqiDdr757UwBx',                         NULL, 0,   1608365810, 'trash',      NULL,      NULL, 15, 5, '1181464119'),
-('albums_spotify',          'Auto albums',           1, 1, 'albums:spotify',                                                  '',   1,   1686401887, 'library',     'asc',     NULL, 50, 5, '1181464119'),
-('04AD43D2204B80',          'Auto',                  1, 1, 'auto:library\r\ninfos:library',                                   'spotify:playlist:7wkPrsy6n3ydZ3KxZhOtDU', 942, 1686401887, 'library', 'shuffle', NULL, 50, 5, '1181464119'),
-('discover_demo',           'C1 Nouveautés',         1, 0, 'newnotcompleted:library\r\nspotify:playlist:2YndOajMlJlkj7x6WyevW6', NULL, 0, 1621086457, 'new_mopidy', NULL, NULL, 30, 3, '1181464119'),
-('incoming_demo',           'C2 Incoming',           1, 0, 'spotify:playlist:0zM5DUb7FYRVvVjBg3ULp3',                         NULL, 1,   1686824105, 'incoming',   'shuffle', NULL, 15, 5, '1181464119'),
-('favorites_demo',          'C3 Favorites',          1, 0, 'spotify:playlist:4oXELBuV9B6QtxYwMdzsoE',                         '',   281, 1686472653, 'favorites',  'shuffle', 0,   30, 4, '1181464119'),
-('045340D2204B80',          'Radio France Inter',    1, 1, 'tunein:station:s24875',                                           '',   261, 1603522595, 'library',     '',        0,   NULL, 5, '1181464119'),
-('podcast_unfinished',      'Podcasts unfinished',   1, 0, 'podcasts:unfinished',                                             '',   171, 1682678797, 'podcast',    'asc',     0,   30, 5, '1181464119'),
-('recommandation_genre_demo','Radio genre jazz',     1, 0, 'spotify:recommendation:seeds:genres:jazz',                        '',   64,  1606308740, 'library',     '',        0,   NULL, 5, '1181464119');
+('mopidy_box',              'mopidy_box',            0, 1, 'mopidy_box',                                                      NULL, 0,   1621086457, 'new_mopidy', NULL,      NULL, 30, 3, NULL),
+('trash_demo',              'Trash',                 0, 0, 'spotify:playlist:4CAjrciXNfqiDdr757UwBx',                         NULL, 0,   1608365810, 'trash',      NULL,      NULL, 15, 5, NULL),
+('albums_spotify',          'Auto albums',           1, 1, 'albums:spotify',                                                  '',   1,   1686401887, 'library',     'asc',     NULL, 50, 5, NULL),
+('04AD43D2204B80',          'Auto',                  1, 1, 'auto:library\r\ninfos:library',                                   'spotify:playlist:7wkPrsy6n3ydZ3KxZhOtDU', 942, 1686401887, 'library', 'shuffle', NULL, 50, 5, NULL),
+('discover_demo',           'C1 Nouveautés',         1, 0, 'newnotcompleted:library\r\nspotify:playlist:2YndOajMlJlkj7x6WyevW6', NULL, 0, 1621086457, 'new_mopidy', NULL, NULL, 30, 3, NULL),
+('incoming_demo',           'C2 Incoming',           1, 0, 'spotify:playlist:0zM5DUb7FYRVvVjBg3ULp3',                         NULL, 1,   1686824105, 'incoming',   'shuffle', NULL, 15, 5, NULL),
+('favorites_demo',          'C3 Favorites',          1, 0, 'spotify:playlist:4oXELBuV9B6QtxYwMdzsoE',                         '',   281, 1686472653, 'favorites',  'shuffle', 0,   30, 4, NULL),
+('045340D2204B80',          'Radio France Inter',    1, 1, 'tunein:station:s24875',                                           '',   261, 1603522595, 'library',     '',        0,   NULL, 5, NULL),
+('podcast_unfinished',      'Podcasts unfinished',   1, 0, 'podcasts:unfinished',                                             '',   171, 1682678797, 'podcast',    'asc',     0,   30, 5, NULL),
+('recommandation_genre_demo','Radio genre jazz',     1, 0, 'spotify:recommendation:seeds:genres:jazz',                        '',   64,  1606308740, 'library',     '',        0,   NULL, 5, NULL);

@@ -46,7 +46,7 @@ class TestRedirectUriProblem(unittest.TestCase):
         self._bad('http://pi.local:6681/api/spotipy_init', because='pi.local')
 
     def test_plain_http_on_a_public_ip(self):
-        self._bad('http://109.7.238.172:6691/api/spotipy_init')
+        self._bad('http://203.0.113.7:6691/api/spotipy_init')
 
     def test_empty_and_blank(self):
         self._bad('', because='No redirect URI')
