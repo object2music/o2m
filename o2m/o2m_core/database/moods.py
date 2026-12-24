@@ -2,7 +2,7 @@
 
 import datetime
 
-from peewee import JOIN
+from peewee import JOIN, fn
 
 from o2m_core.o2mmodels import (
     Album, AlbumTrack, Artist, ArtistGenre, Track, TrackArtist, db,
@@ -190,20 +190,19 @@ class MoodsMixin:
     def get_mood_distribution(self):
         """Return energy/valence stats for UI calibration: count, mean, std per axis."""
         try:
-            rows = (Track.select(Track.energy, Track.valence)
-                    .where(Track.energy.is_null(False) & Track.valence.is_null(False))
-                    .namedtuples())
-            energies = [r.energy for r in rows]
-            valences = [r.valence for r in rows]
-            if not energies:
+            count, *figures = (
+                Track.select(fn.COUNT(Track.uri),
+                             fn.AVG(Track.energy), fn.MIN(Track.energy), fn.MAX(Track.energy),
+                             fn.AVG(Track.valence), fn.MIN(Track.valence), fn.MAX(Track.valence))
+                .where(Track.energy.is_null(False) & Track.valence.is_null(False))
+                .scalar(as_tuple=True))
+            if not count:
                 return {'count': 0}
-            count = len(energies)
-            e_mean = sum(energies) / count
-            v_mean = sum(valences) / count
+            e_mean, e_min, e_max, v_mean, v_min, v_max = (round(float(x), 3) for x in figures)
             return {
                 'count': count,
-                'energy': {'mean': round(e_mean, 3), 'min': round(min(energies), 3), 'max': round(max(energies), 3)},
-                'valence': {'mean': round(v_mean, 3), 'min': round(min(valences), 3), 'max': round(max(valences), 3)},
+                'energy': {'mean': e_mean, 'min': e_min, 'max': e_max},
+                'valence': {'mean': v_mean, 'min': v_min, 'max': v_max},
             }
         except Exception as e:
             print(f"get_mood_distribution error: {e}")

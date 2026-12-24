@@ -89,15 +89,16 @@ def register(api, ctx):
             pass
         return out
 
-    def _cache_place(raw, canon, spoken):
+    def _cache_place(raw, canon, spoken, db=None):
         """Where an item's file sits in the offline cache, or will: `folder`
         (under the cache root) and `file` (the name without its extension) —
         o2m_core/cachelayout.py. A file the server holds answers with where it
-        IS, so the device's folder copy reproduces the server's tree."""
+        IS, so the device's folder copy reproduces the server's tree. `db`: who
+        answers `get_local_uri`, for a caller that already knows."""
         from o2m_core import offline
         try:
             path = offline.local_file_for(raw if raw.startswith('file:') else canon,
-                                          db=o2mHandler.dbHandler, config=o2mConf)
+                                          db=db or o2mHandler.dbHandler, config=o2mConf)
         except Exception:
             path = None
         root = os.path.realpath(os.path.join(offline.MUSIC_MOUNT, 'cache'))
@@ -584,7 +585,17 @@ def register(api, ctx):
             # and that is what lets a machine play its cache with no database
             # at all. Only held items are enriched: the index describes what is
             # on the disk, and a static line names what is not there yet.
-            for u, it in (views.get('items') or {}).items():
+            # The files are known already: asking the base again for each of them
+            # made two thousand queries of one answer.
+            items = views.get('items') or {}
+
+            class known:
+                @staticmethod
+                def get_local_uri(uri):
+                    row = items.get(uri)
+                    return row['local_uri'] if row else o2mHandler.dbHandler.get_local_uri(uri)
+
+            for u, it in items.items():
                 if not it.get('local_uri'):
                     continue
                 try:
@@ -592,7 +603,7 @@ def register(api, ctx):
                     spoken = o2mHandler._is_spoken_uri(canon)
                     it.update(_offline_meta(canon, spoken), canon=canon,
                               kind='spoken' if spoken else 'music')
-                    it.update(_cache_place(u, canon, spoken))
+                    it.update(_cache_place(u, canon, spoken, db=known))
                 except Exception:
                     pass        # a row short of its settings still plays
             return jsonify(views)

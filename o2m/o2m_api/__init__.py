@@ -11,6 +11,7 @@ A route goes in the module of its domain; a rule goes in o2m_core, never here.
 from importlib import import_module
 
 MODULES = (
+    'compress',
     'auth',
     'boxes',
     'onboarding',

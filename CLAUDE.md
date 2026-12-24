@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) and `test_lastfmmood.py` (a track's own tags before its artist's). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -86,10 +86,31 @@ later why something changed, which is most of what a history is for.
 
 ## Core Python Code (`o2m/`)
 
-The main application is in `o2m/main.py` — it starts Flask on port 6681 and wires everything together.
+`o2m/main.py` builds the handler and starts Flask on port 6681. What it serves and what it
+decides are split by domain (2026-12-24; until then three classes of 3,100 to 6,400 lines
+and a 4,600-line `main.py`):
+
+- **`o2m/o2m_api/`** — the routes, one module per domain, each with `register(api, ctx)`:
+  `auth`, `boxes`, `onboarding`, `catalogue`, `warmups`, `tracks`, `player`, `pages`,
+  `stats`, `offline`, `spotify` (sign-in **and the playback events**), `compress` (text
+  answers leave gzipped). `ctx` carries the handler and the helpers a module lends to the
+  next, so the order in `MODULES` matters.
+- **`o2m/o2m_core/engine/`** — the parts of `O2mToMopidy`: `activation` (a box on or off,
+  the lock, the watchdog), `dials` (mood and DL), `fill` (box lines, the AUTO mix,
+  `add_tracks`), `picks` (pools, samplers, recommendations), `ordering`, `basic`,
+  `channels`, `spoken`, `playback` (resume, ad skip, boosts, limits), `stats`
+  (`update_stat_track`), `filing` (new → incoming → favourites → trash), `radio`, `resolve`.
+- **`o2m/o2m_core/database/`** — the parts of `DatabaseHandler`: `boxes`, `plays`, `spoken`,
+  `channelsettings`, `artists`, `moods`, `library`, `playlists`, `offline`, `merges`,
+  `reports`, `meta`, and `common`.
+- **`o2m/o2m_core/spotify/`** — the parts of `SpotifyHandler`: `auth`, `library`,
+  `playlists`, `catalogue`, `recommend`, `tagging`, `warmups`, and `common`.
+
+The parts are mixins of one object: a method calls any other through `self`, whatever its
+file, and a name exists once per class. **A new rule goes in the core, never in a route.**
 
 ### Key source files in `o2m/o2m_core/`:
-- **`o2mtomopidy.py`** — Central logic class `O2mToMopidy`. Manages active NFC boxes, tracklist filling, Spotify recommendations, and stats tracking. This is where most business logic lives.
+- **`o2mtomopidy.py`** — `O2mToMopidy`, assembled from `engine/`: its settings and its construction.
 - **`o2mmodels.py`** — Peewee ORM models. Connects to MySQL or SQLite based on `o2m.conf`; the connection is initialized at module import time. Current models:
   - **Core**: `Box` (an NFC object: content + settings), `Track` (one row per uri — stats AND cached metadata, including `liked` / `disliked`, the central table), `Stats_Raw` (one row per play: the raw log behind hourly habits), `PlaylistLog`.
   - **Catalogue**: `Album`, `Artist`, `Genre`, `Playlist`, `TagFeature`, `CacheMeta`, and the N:N links `TrackArtist`, `AlbumArtist`, `ArtistGenre`, `TrackGenre`, `AlbumGenre`, `PlaylistTrack`, `AlbumTrack`.
@@ -120,13 +141,13 @@ The main application is in `o2m/main.py` — it starts Flask on port 6681 and wi
   fails, and since a box activation logs FIRST, nothing could be played at all
   (o2m_5, 2026-09-23). v27 makes it the auto-increment primary key. When a write fails only on one instance, compare
   `information_schema.columns` with a fresh instance's before reading the code.
-- **`dbhandler.py`** — `DatabaseHandler` class wrapping all DB queries for boxes and stats.
+- **`dbhandler.py`** — `DatabaseHandler`, assembled from `database/`: the connection and the schema.
 - **`virtualbox.py`** — activating an OBJECT (an album, an artist) the way a box is
   activated: the unsaved `Box` it builds, the `obj:` uid namespace and the toggle
   truth table. See its own section below.
 - **`webmedia.py`** — the `web:<url>` page reader: fetch a web page, find what o2m can
   play in it, and resolve it to a stream (yt_dlp). Experimental; see its own section.
-- **`spotifyhandler.py`** — `SpotifyHandler` class wrapping the Spotipy library for recommendations, library lookups, and auth.
+- **`spotifyhandler.py`** — `SpotifyHandler`, assembled from `spotify/`.
 
 ### Configuration
 Config is read from `/etc/mopidy/o2m.conf` (Linux) or `~/.config/mopidy/o2m.conf` (macOS). In Docker, `o2m/create_conf_files.sh` generates this file from environment variables at container start. Key sections: `[o2m]`, `[spotipy]`, `[spotify]`, `[local]`.
@@ -275,7 +296,7 @@ tracklist nor unskip what was skipped.
 ## Auto-Selection Algorithm (`o2m/o2m_core/o2mtomopidy.py`)
 
 **Where the code is.** `tracklistfill_auto` and the source buckets are in
-`o2mtomopidy.py`; the two samplers and the cooldown are in **`o2m_core/selection.py`**,
+`engine/fill.py`; the two samplers and the cooldown are in **`o2m_core/selection.py`**,
 which touches neither the database nor the clock — a caller reads the candidate pool
 once (`Pool`), passes the knobs it is running with (`Tunables`), the time and the
 intra-session `served` map, and gets uris back. `O2mToMopidy._mood_pick` /
