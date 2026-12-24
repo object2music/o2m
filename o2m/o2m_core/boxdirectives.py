@@ -124,14 +124,6 @@ def window_matches(window, now=None):
     return cur >= start or cur < end          # wraps midnight
 
 
-def line_applies(line, now=None):
-    """(applies_now, payload) for one raw line, inline window only.
-
-    Blocks need the lines around them, so use iter_lines for a whole box."""
-    window, payload = split_condition(line)
-    return window_matches(window, now), payload
-
-
 def iter_lines(data, now=None):
     """Yield (applies_now, payload) for every content line of a box.
 
