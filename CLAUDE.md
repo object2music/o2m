@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -2495,6 +2495,29 @@ O2M's own Mopidy extension lives in **`mopidy/mopidy-o2m/`** (distribution `Mopi
 module `mopidy_o2m`). It registers a browse-only `o2m:` backend, a frontend that pushes
 playback events to the O2M API in-process, and its own HTTP app under `/o2m/`. See its
 README.
+
+**O2M as packages of an existing Mopidy** (experimental, 2026-12-24, `INSTALL-MOPIDY.md`).
+`serve = true` makes the extension run the service as a CHILD PROCESS (`service.py`), from
+the `o2m-service` package (`packaging/o2m-service`, which packages the `o2m/` folder as it
+is; `o2m/pyproject.toml` stays the core alone). **Off by default, and nothing else reads
+those settings: Docker and the native Pi run as before.** It hands the service `O2M_CONF`
+(the o2m.conf it writes), `O2M_DATA_DIR` (where the edit secret goes, a package not being
+writable) and `O2M_EVENT_SOURCE=http`. A thread in Mopidy was ruled out: O2M calls the core
+at every step, and a crash would take the music with it.
+
+- **`db_type = sqlite` works since then** (`o2m_core/sqlitedb.py` + `test_sqlitedb.py`); it
+  had been announced for years and failed at the first upsert. The class answers for the
+  MySQL the queries speak: conflict target = primary key, `%s`, LIKE, RAND, RIGHT. So **a
+  new raw statement must stay in what both understand**, or be added there: no `UPDATE …
+  JOIN`, no `DATE_FORMAT`, no comparison of a number with `strftime`'s text.
+- **Editing without Spotify**: `edit_open = true` (o2m.conf, or `O2M_EDIT_OPEN`). The edit
+  lock is a Spotify sign-in, so an install with no Spotify could not create a single box.
+
+**Home Assistant** (`homeassistant/`, its README): `o2m_mqtt.py`, an MQTT discovery bridge.
+A client of the HTTP API like the page, in its own process; nothing in the service knows it.
+A dial set while nothing plays is sent with `apply: false`, so a scene never starts the
+music. Announced names (`unique_id`, topics) are what people's automations are built on:
+do not rename them.
 
 `mopidy/mopidy_spotify_backend5.py` is bind-mounted over `mopidy_spotify/backend.py` to
 carry O2M's streaming identity and a resilient login.

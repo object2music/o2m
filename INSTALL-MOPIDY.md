@@ -12,13 +12,13 @@ On Debian or Raspberry Pi OS (trixie), with Mopidy from apt.mopidy.com:
 
 ```bash
 sudo apt install -y git python3-pip mopidy-podcast
-sudo python3 -m pip install --break-system-packages --ignore-installed blinker cachetools \
+sudo python3 -m pip install --break-system-packages \
   "o2m-service @ git+https://github.com/object2music/o2m@develop#subdirectory=packaging/o2m-service" \
   "Mopidy-O2M @ git+https://github.com/object2music/o2m@develop#subdirectory=mopidy/mopidy-o2m"
 ```
 
-If Mopidy lives in a virtual environment, use its `pip` and drop `sudo`,
-`--break-system-packages` and `--ignore-installed blinker cachetools`.
+If Mopidy lives in a virtual environment, use its `pip` and drop `sudo` and
+`--break-system-packages`.
 
 ## Configure
 
@@ -37,6 +37,8 @@ media_dirs = /path/to/your/music
 
 [o2m]
 serve = true
+# without Spotify there is no sign-in: let whoever reaches the page edit boxes
+edit_open = true
 ```
 
 Restart Mopidy, wait a few seconds, open `http://<machine>:6680/o2m/`: it sends you to O2M's

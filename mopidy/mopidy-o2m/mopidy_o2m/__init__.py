@@ -61,6 +61,7 @@ class Extension(ext.Extension):
         schema["serve"] = config.Boolean()
         schema["service_dir"] = config.String(optional=True)
         schema["service_conf"] = config.String(optional=True)
+        schema["edit_open"] = config.Boolean()
         schema["discover_level"] = config.Integer(minimum=0, maximum=10)
         schema["default_volume"] = config.Integer(minimum=0, maximum=100)
         schema["lastfm_api_key"] = config.Secret(optional=True)

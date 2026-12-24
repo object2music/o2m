@@ -532,14 +532,22 @@ if __name__ == "__main__":
             return None, f"Spotify refused the account (HTTP {r.status_code})."
         return r.json(), None
 
+    # Editing is unlocked by a Spotify sign-in, so an install with no Spotify could play
+    # but never create a box. `edit_open = true` in o2m.conf (or O2M_EDIT_OPEN) leaves
+    # editing to whoever reaches the page, as playing already is. Off unless asked for.
+    _EDIT_OPEN = (os.environ.get('O2M_EDIT_OPEN') or o2mConf.get('o2m', 'edit_open', fallback='')
+                  ).strip().lower() in ('1', 'true', 'yes')
+    _EDIT_ANYONE = 'local'
+
     def _edit_current_user():
+        anyone = _EDIT_ANYONE if _EDIT_OPEN else None
         tok = request.cookies.get(_EDIT_COOKIE)
         if not tok:
-            return None
+            return anyone
         try:
             return _edit_serializer.loads(tok, max_age=_EDIT_MAX_AGE).get('id')
         except Exception:
-            return None
+            return anyone
 
     def require_edit_auth(fn):
         @functools.wraps(fn)
@@ -648,7 +656,7 @@ if __name__ == "__main__":
         return jsonify({
             'first_launch': boxes == 0 or (liked == 0 and albums == 0 and playlists == 0),
             'onboarding_done': o2mHandler.dbHandler.box_exists('o2m_onboarding'),
-            'spotify_connected': _edit_current_user() is not None,
+            'spotify_connected': _edit_current_user() not in (None, _EDIT_ANYONE),
             'streaming_paired': streaming_paired,
             'counts': {'liked': liked, 'albums': albums, 'playlists': playlists, 'boxes': boxes},
             'redirect_ok': redirect_ok,

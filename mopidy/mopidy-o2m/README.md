@@ -75,6 +75,7 @@ Only read with `serve = true`:
 |---|---|
 | `service_dir` | the `o2m` folder of a checkout, instead of the `o2m-service` package |
 | `service_conf` | your own `o2m.conf`; everything below is then ignored |
+| `edit_open` | `true`: whoever reaches the page may create and edit boxes. By default that takes a Spotify sign-in, so an install without Spotify needs it |
 | `discover_level`, `default_volume` | at start, 0 to 10 and 0 to 100 |
 | `lastfm_api_key`, `radiofrance_api_key` | optional keys |
 | `spotipy_client_id`, `spotipy_client_secret`, `spotify_username` | your Spotify app and account, to edit your library |

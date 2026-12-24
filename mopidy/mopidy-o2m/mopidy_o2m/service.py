@@ -86,6 +86,7 @@ def write_conf(config, data_dir):
         "discover": "false",
         "fix_stats": "false",
         "default_box_uid": "",
+        "edit_open": "true" if o2m.get("edit_open") else "false",
         "lastfm_api_key": o2m.get("lastfm_api_key") or "",
         "radiofrance_api_key": o2m.get("radiofrance_api_key") or "",
     }
