@@ -12,19 +12,15 @@ build context of the mopidy image, so the Dockerfile can install it with a relat
 `COPY`. If it is ever published to PyPI, `git subtree split` extracts this directory
 with its history into a standalone repo.
 
-## Boundaries: no Iris dependency
+## Boundaries
 
-The extension must **never depend on Mopidy-Iris**, neither as a package dependency
-nor by reaching into its files. The existing Iris integration is a set of hard-coded
-edits: `mopidy/mopidy_spotify_backend5.py` is bind-mounted over
-`mopidy_spotify/backend.py`. That stays where it is, in the non-plugin code, and is **not**
-to be reproduced here. The `o2m.js` / `o2m.css` that were patched into `mopidy_iris/static/`
-are deleted — the Mopidy 4 image installs no Iris, so the question is settled.
-
-Consequence for design: anything this extension wants to expose to a browser it serves
-itself, through its own `registry.add("http:app", ...)` handler under
-`/o2m/`, with its own static assets inside the package. That keeps the extension
-installable and useful on a Mopidy that has no Iris at all.
+- **An adapter, never the seat of the logic.** Box semantics, discover level, popularity and
+  history stay in the o2m service. A second facade (Home Assistant, say) is a client of the
+  same API, not of Mopidy.
+- **Never a call from here into an O2M operation that calls Mopidy back** in the same
+  thread: the core would wait for itself.
+- **No Iris**, neither as a dependency nor by reaching into its files. What a browser needs
+  is served by the extension's own `http:app`, under `/o2m/`.
 
 ## Targets Mopidy 4
 
@@ -58,22 +54,42 @@ UI: the one blocker was a UI we had already decided to replace.
 
 ## Install
 
-Installed by `mopidy/Dockerfile4` (the Mopidy 4 image) — nothing to do by hand:
+| Where | How |
+|---|---|
+| Docker | in the image (`mopidy/Dockerfile4`). A change needs `docker compose build mopidy`, not a restart |
+| Raspberry Pi, native | `pip install` of this folder, see [INSTALL-PI.md](../../INSTALL-PI.md) |
+| A Mopidy of your own | with the service as a package, see [INSTALL-MOPIDY.md](../../INSTALL-MOPIDY.md) |
 
-```dockerfile
-COPY ./mopidy-o2m /app/mopidy-o2m
-RUN pip install --break-system-packages --root-user-action=ignore -q /app/mopidy-o2m
-```
+## Settings
 
-The extension lives **in the image**, so a `git pull` and a restart will not pick up a
-change to it — the image has to be rebuilt.
+| `[o2m]` | Default | |
+|---|---|---|
+| `api_url` | `http://o2m:6681/api/` | where the o2m service answers, as seen from Mopidy. Ignored with `serve` |
+| `forward_events` | `true` | send playback events to the service |
+| `watchdog_timeout` | `180` | seconds without an answer from the core before Mopidy exits to be restarted; `0`: never |
+| `serve` | `false` | run the service from here |
 
-It is *not* installed in the legacy Mopidy 3 image (`mopidy/Dockerfile`), which is still
-what un-migrated instances run. If you ever add it there, note that the Ubuntu 22.04 base
-ships setuptools 59.6.0, which predates PEP 621 and ignores the `[project]` table: pip
-then silently builds and installs a package named `UNKNOWN-0.0.0` and Mopidy finds no
-extension at all, with no error anywhere. `pip install --upgrade setuptools` (>= 61)
-first. The trixie base of `Dockerfile4` is new enough not to need this.
+Only read with `serve = true`:
+
+| `[o2m]` | |
+|---|---|
+| `service_dir` | the `o2m` folder of a checkout, instead of the `o2m-service` package |
+| `service_conf` | your own `o2m.conf`; everything below is then ignored |
+| `edit_open` | `true`: whoever reaches the page may create and edit boxes. By default that takes a Spotify sign-in, so an install without Spotify needs it |
+| `discover_level`, `default_volume` | at start, 0 to 10 and 0 to 100 |
+| `lastfm_api_key`, `radiofrance_api_key` | optional keys |
+| `spotipy_client_id`, `spotipy_client_secret`, `spotify_username` | your Spotify app and account, to edit your library |
+
+### `serve = true`: the service as a child of Mopidy
+
+`service.py` writes an `o2m.conf` from `mopidy.conf` (SQLite, in the extension's data
+folder), starts the service, sends its output to Mopidy's log (level `debug`) and starts it
+again if it ends, after 5 s, then twice as long each time, up to 5 min. The service ends
+with Mopidy, even when Mopidy is killed. If something already answers on port 6681, it is
+left alone and nothing is started.
+
+It is a process and not a thread because O2M calls the core at every step, and because a
+crash of the service must not stop the music.
 
 ## The `o2m:` backend — browse and search O2M's catalogue
 
@@ -87,8 +103,9 @@ client** can browse and search it.
 O2M                     (appears in Mopidy's root, next to Spotify / TuneIn / YouTube)
 ├── Playlists           -> spotify:playlist:…   (39)
 ├── Podcast channels    -> podcast+…            (49)
-└── Genres              -> o2m:genre:<name>     (100, with track counts)
-        └── <genre>     -> spotify:track:…
+├── Genres              -> o2m:genre:<name>     (100, with track counts)
+│       └── <genre>     -> spotify:track:…
+└── Boxes               -> o2m:box:<uid>        (what each would play)
 ```
 
 `library.search()` answers from `/api/search`, which covers tracks, artists and albums out
@@ -101,17 +118,11 @@ playback provider, so Mopidy never asks this extension to play anything. Same sh
 mopidy-podcast-itunes. No playlists provider either: O2M's playlists are Spotify's, and
 mopidy-spotify already owns them.
 
-### Boxes are deliberately not exposed
+### Boxes are listed, not played
 
-Listing a box's tracks would be the most O2M-specific thing here, and it is missing on
-purpose. `/api/box` *activates* a box — it is an action, not a read — and `/api/box_info`
-returns only its definition. There is no read-only endpoint that resolves a box into uris,
-because `tracklistfill_auto` adds to the tracklist as it goes rather than returning a list:
-resolve and mutate are entangled.
-
-Exposing boxes needs that separated **in the service**, where box semantics belong. Doing
-it in the extension would mean reimplementing discover level, popularity weighting and
-cooldown here — exactly what this extension must not become.
+`o2m:boxes` shows the pinned boxes by kind, and opening one lists what it *would* play
+(`/api/box_tracks`): the service runs the real fill and keeps the tracklist out of it.
+Activating a box is an action, and stays with the page, the NFC reader or Home Assistant.
 
 ## The HTTP app
 
@@ -124,7 +135,7 @@ Tornado route tuples.)
 | Route | What it is |
 |---|---|
 | `GET /o2m/status` | JSON probe: extension version, configured `api_url`, and Mopidy's live URI schemes read off `core` |
-| `GET /o2m/` | the package's own static assets (`mopidy_o2m/static/`), currently a placeholder page |
+| `GET /o2m/` | with `serve`, a redirect to O2M's page; else the package's own assets (`mopidy_o2m/static/`), a placeholder |
 
 This is the alternative to the legacy Iris integration: assets live inside the package and
 are served by the extension, instead of being copied over `mopidy_iris/static/` at image
@@ -137,7 +148,20 @@ build time.
 ## Verify
 
 ```bash
-mopidy deps                              # lists mopidy-o2m 0.3.0
+mopidy deps                              # lists Mopidy-O2M 0.5.0
 mopidy config                            # shows the [o2m] section
 curl http://<host>:<PORT_MOPIDY>/o2m/status
 ```
+
+Tests, with no Mopidy needed: `python3 -m unittest discover -s tests` from this folder.
+
+## Publishing it
+
+Not on PyPI yet. What is left:
+
+1. **Accounts**: a PyPI account, and the names `Mopidy-O2M` and `o2m-service`.
+2. **`o2m-service` first**: the extension is of little use without it. It packages a folder
+   outside its own, so publish the **wheel only**
+   (`python -m build --wheel packaging/o2m-service`): an sdist would be empty.
+3. **mopidy.com/ext** lists extensions that have their own page:
+   `git subtree split --prefix=mopidy/mopidy-o2m` gives a repository with its history.

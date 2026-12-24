@@ -11,6 +11,8 @@ What it does today:
   - a **frontend** that pushes playback events to the O2M API in-process,
     replacing the websocket transport (see `frontend.py` for why)
   - an **HTTP app** under `/o2m/` — a status probe and the package's own assets
+  - optionally, the **service itself**, started and kept alive as a child process
+    (`serve = true`, see `service.py`); off by default
 
 It is an adapter, never the seat of the logic — box semantics, discover level
 and popularity stay in the o2m service, so a second facade can be a client of
@@ -54,6 +56,19 @@ class Extension(ext.Extension):
         # Seconds without an answer from the core before Mopidy dumps its
         # threads and exits (the container restarts). 0 disables. See watchdog.py.
         schema["watchdog_timeout"] = config.Integer(minimum=0)
+        # Run the o2m service from here (service.py). Off: it runs elsewhere, as it
+        # does with Docker and with its own systemd unit, and nothing below is read.
+        schema["serve"] = config.Boolean()
+        schema["service_dir"] = config.String(optional=True)
+        schema["service_conf"] = config.String(optional=True)
+        schema["edit_open"] = config.Boolean()
+        schema["discover_level"] = config.Integer(minimum=0, maximum=10)
+        schema["default_volume"] = config.Integer(minimum=0, maximum=100)
+        schema["lastfm_api_key"] = config.Secret(optional=True)
+        schema["radiofrance_api_key"] = config.Secret(optional=True)
+        schema["spotipy_client_id"] = config.String(optional=True)
+        schema["spotipy_client_secret"] = config.Secret(optional=True)
+        schema["spotify_username"] = config.String(optional=True)
         return schema
 
     def setup(self, registry):

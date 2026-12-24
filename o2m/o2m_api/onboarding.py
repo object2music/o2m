@@ -11,6 +11,7 @@ from o2m_core import spotifyauth, virtualbox
 def register(api, ctx):
     o2mHandler = ctx.o2mHandler
     _apply_box_fields = ctx._apply_box_fields
+    _EDIT_ANYONE = ctx._EDIT_ANYONE
     _edit_current_user = ctx._edit_current_user
     api_box_action = ctx.api_box_action
     require_edit_auth = ctx.require_edit_auth
@@ -80,7 +81,7 @@ def register(api, ctx):
         return jsonify({
             'first_launch': boxes == 0 or (liked == 0 and albums == 0 and playlists == 0),
             'onboarding_done': o2mHandler.dbHandler.box_exists('o2m_onboarding'),
-            'spotify_connected': _edit_current_user() is not None,
+            'spotify_connected': _edit_current_user() not in (None, _EDIT_ANYONE),
             'streaming_paired': streaming_paired,
             'counts': {'liked': liked, 'albums': albums, 'playlists': playlists, 'boxes': boxes},
             'redirect_ok': redirect_ok,

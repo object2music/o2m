@@ -1,0 +1,22 @@
+# Adds the Home Assistant bridge to the Docker stack. Optional, and separate on purpose:
+#   docker compose -f docker-compose.yml -f homeassistant/docker-compose.yml --profile prod up -d
+# The variables go in .env, see README.md in this folder.
+services:
+  homeassistant-bridge:
+    profiles:
+      - prod
+    build: ./homeassistant
+    restart: always
+    depends_on:
+      - o2m
+    environment:
+      - O2M_URL=http://o2m:6681
+      - O2M_PUBLIC_URL
+      - O2M_ID
+      - O2M_NAME
+      - MQTT_HOST
+      - MQTT_PORT
+      - MQTT_USERNAME
+      - MQTT_PASSWORD
+      - MQTT_TLS
+      - MQTT_DISCOVERY_PREFIX

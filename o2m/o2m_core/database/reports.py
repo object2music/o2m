@@ -109,7 +109,7 @@ class ReportsMixin:
                            COUNT(*) AS cnt
                     FROM track
                     WHERE last_read_date IS NOT NULL
-                      AND last_read_date > strftime('%%s', date('now', '-12 months'))
+                      AND last_read_date > CAST(strftime('%%s', date('now', '-12 months')) AS INTEGER)
                     GROUP BY month
                     ORDER BY month ASC
                     """

@@ -24,7 +24,10 @@ def register(api, ctx):
         """Secret de signature du cookie, auto-généré et persisté (pas de .env requis)."""
         # Beside main.py, where it has always been: a new secret would sign everyone out
         # and break the public link of the favourite episodes.
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        # O2M_DATA_DIR: an installed package cannot be written to, and an upgrade
+        # would take the secret away.
+        path = os.path.join(os.environ.get('O2M_DATA_DIR')
+                            or os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             '.edit_cookie_secret')
         try:
             with open(path) as f:
@@ -85,14 +88,22 @@ def register(api, ctx):
             return None, f"Spotify refused the account (HTTP {r.status_code})."
         return r.json(), None
 
+    # Editing is unlocked by a Spotify sign-in, so an install with no Spotify could play
+    # but never create a box. `edit_open = true` in o2m.conf (or O2M_EDIT_OPEN) leaves
+    # editing to whoever reaches the page, as playing already is. Off unless asked for.
+    _EDIT_OPEN = (os.environ.get('O2M_EDIT_OPEN') or o2mConf.get('o2m', 'edit_open', fallback='')
+                  ).strip().lower() in ('1', 'true', 'yes')
+    _EDIT_ANYONE = 'local'
+
     def _edit_current_user():
+        anyone = _EDIT_ANYONE if _EDIT_OPEN else None
         tok = request.cookies.get(_EDIT_COOKIE)
         if not tok:
-            return None
+            return anyone
         try:
             return _edit_serializer.loads(tok, max_age=_EDIT_MAX_AGE).get('id')
         except Exception:
-            return None
+            return anyone
 
     def require_edit_auth(fn):
         @functools.wraps(fn)
@@ -145,6 +156,7 @@ def register(api, ctx):
 
     # Used by the modules registered after this one
     ctx._EDIT_COOKIE = _EDIT_COOKIE
+    ctx._EDIT_ANYONE = _EDIT_ANYONE
     ctx._EDIT_MAX_AGE = _EDIT_MAX_AGE
     ctx._edit_allowlist = _edit_allowlist
     ctx._edit_current_user = _edit_current_user

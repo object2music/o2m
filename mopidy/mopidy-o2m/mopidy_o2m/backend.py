@@ -22,6 +22,7 @@ from mopidy.types import UriScheme
 
 from mopidy_o2m.api import O2mApi
 from mopidy_o2m.library import O2mLibraryProvider
+from mopidy_o2m.service import api_url
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ class O2mBackend(pykka.ThreadingActor, backend.Backend):
 
     def __init__(self, config: Any, audio: Any) -> None:  # noqa: ARG002 — no audio needed
         super().__init__()
-        api = O2mApi(config["o2m"]["api_url"])
+        api = O2mApi(api_url(config))
         self.library = O2mLibraryProvider(backend=self, api=api)
         # Left unset on purpose: see the module docstring.
         self.playback = None
