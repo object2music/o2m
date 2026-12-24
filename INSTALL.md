@@ -69,6 +69,8 @@ Open `http://<machine>:6681/mood`. A welcome guide takes you through these steps
 
 *Explore first* skips the sign-in: you can look around, not create a box.
 
+Then [the user guide](GUIDE.md) ([en français](GUIDE.fr.md)) takes over.
+
 Details and troubleshooting of the playback authorisation:
 [o2m/SPOTIFY_STREAMING_KEYMASTER.md](o2m/SPOTIFY_STREAMING_KEYMASTER.md) (in French).
 

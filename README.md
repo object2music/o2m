@@ -21,6 +21,11 @@ Raspberry Pi.
 
 [Presentation (slides)](https://docs.google.com/presentation/d/e/2PACX-1vRiTzoTVNB-PQwGmiBY3MrfeiRCu8HMdW8Qt5ERrgwrR_FcNjoTsllp1wOffLfbNzaeB_ASKQO3Q97F/pub?start=false&loop=false&delayms=3000)
 
+## Use
+
+[The user guide](GUIDE.md) ([en français](GUIDE.fr.md)): first box, the dials, why a track plays, offline,
+objects, what leaves your server, using O2M with a group or a class.
+
 ## Install
 
 | You have | Follow |
