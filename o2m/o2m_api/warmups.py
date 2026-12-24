@@ -125,11 +125,11 @@ def register(api, ctx):
 
     @api.route('/api/warmup_retry_sentinels')
     def api_warmup_retry_sentinels():
-        """Trigger full retry of all sentinel tracks via the complete Last.fm chain (background)."""
+        """Trigger full retry of all sentinel tracks (background)."""
         import threading
         def _run():
             try:
-                o2mHandler.spotifyHandler.warmup_retry_all_sentinels(batch_size=50, max_batches=200)
+                o2mHandler.spotifyHandler.warmup_retry_sentinels(batch_size=50, max_batches=200)
             except Exception as e:
                 print(f"api_warmup_retry_sentinels error: {e}")
         threading.Thread(target=_run, daemon=True).start()

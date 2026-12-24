@@ -2,10 +2,10 @@
 
 import datetime
 
-from peewee import JOIN, fn
+from peewee import fn
 
 from o2m_core.o2mmodels import (
-    Album, AlbumTrack, Artist, ArtistGenre, Track, TrackArtist, db,
+    Album, AlbumTrack, Artist, Track, TrackArtist, db,
 )
 
 
@@ -14,7 +14,7 @@ class MoodsMixin:
     def get_tracks_without_mood(self, limit=50):
         """Return [(uri, track_name, artist_name, album_name, album_id), ...] for tracks that
         have a name but no mood yet (mood IS NULL), ordered by most-listened first.
-        Tracks marked mood='_' (no Last.fm data found) are excluded.
+        Tracks marked mood='_' (nothing known) are excluded.
         Falls back to album.artist_name when the artist row is missing from the artist table."""
         try:
             rows = db.execute_sql("""
@@ -58,39 +58,9 @@ class MoodsMixin:
             print(f"count_tracks_without_mood error: {e}")
             return -1
 
-    def get_sentinel_tracks_with_artist_genres(self, limit=50):
-        """Return [(uri, track_name, artist_name, album_name, album_id)] for tracks with mood='_'
-        whose primary artist now has genres in ArtistGenre — eligible for a retry."""
-        try:
-            rows = (
-                Track.select(Track.uri, Track.name, Artist.name.alias('artist_name'),
-                             Album.name.alias('album_name'), Album.id.alias('album_id'))
-                .join(TrackArtist, on=(Track.uri == TrackArtist.track_uri))
-                .join(Artist, on=(TrackArtist.artist_id == Artist.id))
-                .join(ArtistGenre, on=(ArtistGenre.artist_id == Artist.id))
-                .switch(Track)
-                .join(Album, JOIN.LEFT_OUTER, on=(Track.album_id == Album.id))
-                .where(
-                    (Track.mood == '_') &
-                    Track.mood_edited_at.is_null() &
-                    Track.name.is_null(False) &
-                    Artist.name.is_null(False) &
-                    (TrackArtist.position == 0)
-                )
-                .order_by(Track.read_count_end.desc())
-                .limit(limit)
-                .namedtuples()
-            )
-            return [(r.uri, r.name, r.artist_name,
-                     getattr(r, 'album_name', None),
-                     getattr(r, 'album_id', None)) for r in rows]
-        except Exception as e:
-            print(f"get_sentinel_tracks_with_artist_genres error: {e}")
-            return []
-
-    def get_all_sentinel_tracks(self, limit=50):
-        """Return [(uri, track_name, artist_name, album_name, album_id)] for ALL mood='_' tracks
-        with a name and artist — no filter on ArtistGenre existence."""
+    def get_sentinel_tracks(self, limit=50):
+        """[(uri, track_name, artist_name, album_name, album_id)] for some of the tracks
+        marked '_' (nothing known when they were tried), at random."""
         try:
             rows = db.execute_sql("""
                 SELECT t.uri, t.name,
@@ -105,12 +75,12 @@ class MoodsMixin:
                   AND t.mood_edited_at IS NULL
                   AND t.name IS NOT NULL
                   AND COALESCE(a.name, al.artist_name) IS NOT NULL
-                ORDER BY t.read_count_end DESC
+                ORDER BY RAND()
                 LIMIT %s
             """, (limit,))
             return [(r[0], r[1], r[2], r[3], r[4]) for r in rows]
         except Exception as e:
-            print(f"get_all_sentinel_tracks error: {e}")
+            print(f"get_sentinel_tracks error: {e}")
             return []
 
     def get_artist_genres_for_track(self, track_uri):

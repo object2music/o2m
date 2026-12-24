@@ -296,6 +296,20 @@ class ArtistsMixin:
             without = without[:max_count]
         return without
 
+    def get_artist_track_names(self, artist_ids, per_artist=3):
+        """{artist_id: [titles]}: a few songs of each, the most played first."""
+        out = {}
+        rows = (Track.select(TrackArtist.artist_id, Track.name)
+                .join(TrackArtist, on=(Track.uri == TrackArtist.track_uri))
+                .where(TrackArtist.artist_id.in_(list(artist_ids)), TrackArtist.position == 0,
+                       Track.name.is_null(False))
+                .order_by(Track.read_count_end.desc()).tuples())
+        for artist_id, name in rows:
+            titles = out.setdefault(artist_id, [])
+            if name and name not in titles and len(titles) < per_artist:
+                titles.append(name)
+        return out
+
     # ─── TagFeature — data-driven tag scoring ─────────────────────────────────
 
     def get_all_tag_features(self, filter_type=None):

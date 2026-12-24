@@ -285,6 +285,27 @@ class PlaysMixin:
             print(f"retire_finished_bookmarks: {e}")
             return 0
 
+    def unlock_untouched_moods(self):
+        """Take the lock off tracks nobody edited: `mood_edited_at` set, and no mood, no
+        energy, no valence. A hand edit writes at least one of the three.
+
+        `mood_edited_at` used to be stamped when a row was opened (see the model), which
+        shut the track out of every enrichment: 25,000 rows on 2026-12-24. Run at every
+        start, not once: an instance on older code sharing the database goes on
+        stamping them."""
+        try:
+            n = (Track.update(mood_edited_at=None)
+                 .where(Track.mood_edited_at.is_null(False)
+                        & (Track.mood.is_null() | (Track.mood == '_'))
+                        & Track.energy.is_null() & Track.valence.is_null())
+                 .execute())
+            if n:
+                print(f"unlock_untouched_moods: {n} tracks can get a mood again")
+            return n
+        except Exception as e:
+            print(f"unlock_untouched_moods: {e}")
+            return 0
+
     def realign_track_moods(self):
         """Put the categorical mood back in line with energy/valence.
 

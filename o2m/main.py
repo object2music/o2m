@@ -222,6 +222,7 @@ if __name__ == "__main__":
     def _background_warmup():
         sleep(5)  # let Flask start first
         try:
+            o2mHandler.dbHandler.unlock_untouched_moods()   # before the moods are looked for
             dl = o2mHandler.discover_level if o2mHandler.discover_level is not None else 5
             o2mHandler.spotifyHandler.warmup_cache(discover_level=dl)
         except Exception as e:

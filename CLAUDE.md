@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -2691,7 +2691,7 @@ Tracks carry three enrichment fields (added via DB migrations v5/v6):
 
 **3. Deferred enrichment on playback end** (`o2mtomopidy.py`, `track_playback_ended`)
 - Triggers when `stat.energy is None AND stat.mood is None` after a track ends
-- Fires a background thread calling `_lastfm_get_track_mood`
+- Fires a background thread calling `_get_track_mood`
 
 **4. Preemptive enrichment at fill time** (`o2mtomopidy.py`, `add_tracks`)
 - Every track added to the tracklist that is feature-less (`mood` NULL or `_`, or
@@ -2702,9 +2702,22 @@ Tracks carry three enrichment fields (added via DB migrations v5/v6):
 
 ### Scoring logic (`spotifyhandler.py`)
 
-`_lastfm_get_track_mood(artist, track)`:
-1. **Primary**: `track.getTopTags` (Last.fm) — tags with `count >= 3` only
-2. **Fallback**: artist genres from `ArtistGenre` cache (no API call, `allow_api=False`)
+`_get_track_mood(artist, track, album)`: the tags of the track, else of its album, else of
+its artist. At each step the database first (`TrackGenre`, `AlbumGenre`, `ArtistGenre`),
+then the source, whose answer is stored.
+
+**Where the tags come from** (`_tags_of`, since 2026-12-24). Last.fm keeps its API for Pro
+accounts since 2026-12-01 ("Pro Required", error 33): with a key it accepts it is asked as
+before; without one, or once it has refused it (asked again a day later), open data takes over
+(`o2m_core/opentags.py`), no key needed:
+- **Wikidata** for an artist's genres, by SPOTIFY id (property P1902): no name to mistake, a
+  hundred artists per request, 31 of 60 known.
+- **ListenBrainz** for a track's tags, its album's, and similar artists: 25 tracks in two
+  requests, hence `_prime_tags` before a batch. Its gateway cuts connections for hours and
+  slows down who insists: one connection kept open, one retry, then left alone 30 min.
+  Recommendations wait 6 s for it at most, and fall back on shared genres.
+- **An outage is not an absence**: `Unavailable` is raised, and the track keeps `mood` NULL
+  instead of `_`. Every failure used to be filed as "nothing known".
 
 Scoring uses:
 - `_MOOD_TAGS` — 4 categories (calm/energetic/dark/happy) → ~70 tag strings
@@ -2717,11 +2730,10 @@ sets energy/valence but leaves mood=NULL — **these tracks are picked up again 
 
 ### Genre pipeline
 
-`warmup_artist_genres` (`spotifyhandler.py`) — called inside `warmup_cache`:
-- 30 artists per run, 0.3s/call via Last.fm `artist.getTopTags`
-- Fallback: Spotify `search()` if no Last.fm key
+`warmup_artist_genres` (`spotify/warmups.py`) — called inside `warmup_cache`:
+- 30 artists per run: Wikidata for all of them at once, ListenBrainz for the others (through
+  three songs of each); or Last.fm `artist.getTopTags`, 0.3 s apart, with a key it accepts
 - TTL = 14 days, **only set when all artists are covered**
-- Note: the function's docstring incorrectly says "not run automatically" — it IS in `warmup_cache`
 
 ### Prod DB fill rates (shared o2m_0/o2m_1 database, measured 2026-09-02)
 
@@ -2744,9 +2756,14 @@ The old "50 tracks stuck in an infinite warmup loop" bug (energy set, mood NULL)
 **effectively closed**: 3 rows remain. 4,479 named tracks still have no mood and no
 sentinel — these are simply not yet reached, not stuck.
 
-`mood_edited_at` is set on 23,768 rows. It is a **lock**, not a claim of hand-editing:
-any write through `update_track_features_manual` stamps it so a later warmup cannot
-overwrite the value. Treat it as "authoritative", not "curated by a human".
+`mood_edited_at` is a **lock**: a write through `upsert_track_features` (a hand edit)
+stamps it so a later warmup cannot overwrite the value. **It was also stamped on every new
+row, from June to December 2026**: peewee gives `TimestampField` the current time as a default,
+`null=True` or not, so tracks were born locked and no enrichment touched them (15,398 of the
+15,584 without a mood). The field says `default=None` now, and `unlock_untouched_moods` opens,
+at every start, the locked rows holding no mood, energy nor valence. The 18,600 locked rows
+that do hold a mood stay locked: a hand edit cannot be told apart there. The other
+`TimestampField`s still have that default: `liked_at` is set on 65,000 tracks nobody liked.
 
 ### API endpoints
 
@@ -3067,7 +3084,8 @@ All service configuration is via `.env` file (not committed). Key variables:
   not share `MUSIC_DIR` (a Raspberry Pi). Read as an environment variable rather than an
   `o2m.conf` key so it sits beside `O2M_MUSIC_MOUNT`, which it describes the other half of:
   on the Pi both live in the same systemd drop-in. See the offline section.
-- `LASTFM_API_KEY` — required for mood/genre enrichment via Last.fm
+- `LASTFM_API_KEY` — optional: a key with a Last.fm Pro subscription replaces the open data
+  behind genres, moods and similar artists
 - `RADIOFRANCE_API_KEY` — Radio France OpenAPI token (show catalogue, episodes, subjects).
   Without it the RF features degrade silently: livemeta (now-playing on live streams) and
   plain RSS feeds keep working, `rf:show:` / `rf:sujet:` do not.

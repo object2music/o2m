@@ -13,6 +13,7 @@ from o2m_core import (
 )
 from o2m_core.fillprogress import line_label
 from o2m_core.o2mmodels import Playlist
+from o2m_core.opentags import Unavailable
 
 
 class FillMixin:
@@ -600,7 +601,7 @@ class FillMixin:
         return out[:max_results]
 
     def _enrich_track_features_sync(self, track, uri, stat=None):
-        """Enrich (mood/energy/valence) one track via Last.fm if it lacks them.
+        """Enrich (mood/energy/valence) one track from its tags if it lacks them.
         Blocking — call from a background thread. Skips already-enriched, non-music,
         and manually-locked tracks (update_track_features also refuses locked ones)."""
         try:
@@ -624,13 +625,15 @@ class FillMixin:
         if not (name and artist) or any(s in uri for s in ('podcast', 'rss', 'http://', 'https://')):
             return
         try:
-            mood, energy, valence = self.spotifyHandler._lastfm_get_track_mood(
+            mood, energy, valence = self.spotifyHandler._get_track_mood(
                 artist, name, album_name, track_uri=uri, album_id=album_id)
             if mood or energy is not None:
                 self.dbHandler.update_track_features(uri, mood=mood, energy=energy, valence=valence)
                 print(f"deferred mood: {artist} – {name} → mood={mood} e={energy} v={valence}")
             else:
                 self.dbHandler.update_track_features(uri, mood='_')
+        except Unavailable as e:   # not "nothing known": the row stays to be tried
+            print(f"deferred mood ({name}): {e}")
         except Exception as e:
             print(f"deferred mood error ({name}): {e}")
 
@@ -641,16 +644,20 @@ class FillMixin:
 
     def _enrich_tracks_preemptive(self, items):
         """Enrich a batch of just-added feature-less tracks in ONE background worker,
-        sequentially in play order and rate-limit aware — so queued tracks get their
-        mood/energy/valence before playback, without a burst of concurrent Last.fm
-        calls. items = [(track, uri), ...]. Non-blocking."""
+        sequentially in play order — so queued tracks get their mood/energy/valence
+        before playback, without a burst of concurrent calls. items = [(track, uri), ...]. Non-blocking."""
         if not items:
             return
         def _worker():
+            try:
+                self.spotifyHandler._prime_tags([
+                    (track.artists[0].name, track.name) for track, uri in items
+                    if getattr(track, 'artists', None) and getattr(track, 'name', None)
+                    and 'spotify:track:' in uri])
+            except Exception as e:
+                print(f"preemptive enrich: {e}")
             for track, uri in items:
                 try:
-                    if self.spotifyHandler._is_rate_limited():
-                        break
                     self._enrich_track_features_sync(track, uri)
                     time.sleep(0.25)
                 except Exception as e:
