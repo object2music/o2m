@@ -2716,6 +2716,8 @@ before; without one, or once it has refused it (asked again a day later), open d
   requests, hence `_prime_tags` before a batch. Its gateway cuts connections for hours and
   slows down who insists: one connection kept open, one retry, then left alone 30 min.
   Recommendations wait 6 s for it at most, and fall back on shared genres.
+- **Without Spotify too**: `warmup_cache` leaves out Spotify's passes when nobody is signed in or
+  the quota is spent, and still runs these. It used to stop at the first of them.
 - **An outage is not an absence**: `Unavailable` is raised, and the track keeps `mood` NULL
   instead of `_`. Every failure used to be filed as "nothing known".
 
