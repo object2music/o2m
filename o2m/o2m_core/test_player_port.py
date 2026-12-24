@@ -27,10 +27,11 @@ from o2m_core.player import (
 )
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
-# The two files that drive the player: the core logic and the Flask shell.
-_SOURCES = (_ROOT / "main.py", _ROOT / "o2m_core" / "o2mtomopidy.py")
+# What drives the player: the core logic and the Flask shell with its route modules.
+_SOURCES = (_ROOT / "main.py", *sorted((_ROOT / "o2m_api").glob("*.py")),
+            _ROOT / "o2m_core" / "o2mtomopidy.py")
 
-# `mopidyHandler.<ns>.<method>` in the core, `mopidy.<ns>.<method>(` in main.py.
+# `mopidyHandler.<ns>.<method>` in the core, `mopidy.<ns>.<method>(` in the shell.
 # The second needs the trailing paren: `mopidy.<something>` also matches module
 # attributes that are not player calls.
 _PATTERNS = (
