@@ -1,5 +1,4 @@
-import configparser, os, json, sys, random, re, time, threading
-from pathlib import Path
+import json, os, random, re, threading, time
 import requests
 import spotipy as spotipy
 import o2m_core.util as util
@@ -796,28 +795,6 @@ class SpotifyHandler:
             except Exception:
                 pass
 
-    def refresh_token0(self):
-        cached_token = self.spo.get_cached_token()
-        refreshed_token = cached_token['refresh_token']
-        new_token = self.spo.refresh_access_token(refreshed_token)
-        print(new_token['access_token'])  # <--
-        # also we need to specifically pass `auth=new_token['access_token']`
-        self.sp = spotipy.Spotify(auth=new_token['access_token'])
-        return new_token
-
-    def get_token(self):
-        token_info = self.spo.get_cached_token()
-        if token_info:
-            access_token = token_info['access_token']
-            return access_token
-        else:
-            auth = self.spo.get_authorize_url()
-            print(auth)
-            auth_url = input('Click the link above and copy and paste the url here: ')
-            re_auth = re.findall(_auth_finder, auth_url)
-            access_token = self.spo.get_access_token(_re_auth[0])
-            return access_token
-
     def get_recommendations(
         self, seed_genres=None, seed_artists=None, seed_tracks=None, limit=10, discover_level=5
     ):
@@ -1315,22 +1292,6 @@ class SpotifyHandler:
         results = self.sp.playlist_remove_all_occurrences_of_items(playlist_id, tracks, snapshot_id=None)
         print(f"Removing track successful from playlist: {results}")
         return results
-
-    def get_playlist_id_by_name(self,username, playlist_name):
-        playlist_id = ''
-        playlists = self.sp.user_playlists(username)
-        for playlist in playlists['items']:  
-            if playlist['name'] == playlist_name:
-                playlist_id = playlist['id']
-        return playlist_id
-
-    def get_playlist_id_by_option_type(self,username, option_type):
-        playlist_id = ''
-        playlists =  self.sp.user_playlists(username)
-        for playlist in playlists['items']:  
-            if playlist['name'] == playlist_name:
-                playlist_id = playlist['id']
-        return playlist_id
 
     def is_track_in_playlist(self, username, track_id, playlist_id):
         results = self.sp.playlist_items(playlist_id, additional_types=('track',))
@@ -3111,30 +3072,6 @@ class SpotifyHandler:
                 t_list.append(tracks['items'][0]['track']['uri'])
         return t_list
 
-    def get_library_recent_tracks(self, limit):
-        if self._is_rate_limited():
-            return []
-        #Warning : may probably be the last 20 only
-        t_list=[]
-        try:
-            tracks = self.sp.current_user_recently_played()
-        except spotipy.SpotifyException as val_e:
-            if val_e.http_status == 429:
-                self._on_rate_limit(val_e)
-            print(f"Erreur : {val_e}")
-            return []
-        except Exception as val_e:
-            print(f"Erreur : {val_e}")
-            return []
-        if tracks:
-            tracks=tracks['items']
-            random.shuffle(tracks)
-            for i in range(limit):
-                #print (tracks[i]['track']['uri'])
-                t_list.append(tracks[i]['track']['uri'])
-
-        return t_list
-
     def cache_all_liked_tracks(self):
         """Bulk cache : fetch ALL liked/saved tracks (paginated).
         Liked tracks come with full metadata → album + artists cached too.
@@ -3161,7 +3098,6 @@ class SpotifyHandler:
                 if track and track.get('uri'):
                     self._cache_track(track)
                     if self._db:
-                        import datetime as _dt
                         added_at = item.get('added_at')
                         self._db.mark_track_liked(track['uri'], liked_at=added_at)
                     cached += 1
@@ -3179,24 +3115,3 @@ class SpotifyHandler:
 
         print(f"cache_all_liked_tracks: {cached} tracks cached")
         return cached
-
-    def cache_spotify_library(self):
-        """Convenience method : bulk-cache the full Spotify library.
-        Runs all four sources sequentially, stops early if rate-limited."""
-        print("=== cache_spotify_library start ===")
-        total = 0
-        for method, label in [
-            (self.cache_all_liked_tracks,  "liked tracks"),
-            (self.cache_all_playlists,     "playlists"),
-            (lambda: self.get_my_albums_tracks(limit=500, unit=0),  "albums"),
-            (lambda: self.get_my_artists_tracks(limit=200, unit=0), "artists"),
-        ]:
-            if self._is_rate_limited():
-                print(f"Rate-limited, stopping before '{label}'")
-                break
-            result = method()
-            n = len(result) if isinstance(result, list) else result
-            print(f"  {label}: {n}")
-            if isinstance(n, int):
-                total += n
-        print(f"=== cache_spotify_library done — {total} items processed ===")

@@ -1,10 +1,7 @@
 import math
-import logging, pprint, datetime, random, json, re as _re, threading, time, unicodedata as _unicodedata
+import logging, datetime, random, json, re as _re, threading, time, unicodedata as _unicodedata
 
 from peewee import IntegrityError, fn, JOIN
-from playhouse.migrate import SqliteDatabase, SqliteMigrator
-from playhouse.reflection import generate_models, print_model
-from playhouse.shortcuts import model_to_dict, dict_to_model
 
 
 from o2m_core import virtualbox
@@ -91,25 +88,9 @@ _RF_STATION_LABELS = {
 
 def _is_noise_genre(name):
     return name in _GENRE_NOISE or bool(_GENRE_NOISE_RE.match(name))
-from peewee import IntegrityError as PeeweeIntegrityError
 
-'''
-Database & Tables creation
-Used only one time from the terminal
-Usage :
-python3
->>> import dbhandler
->>> dbhandler.create_tables()
->>> quit()
-'''
 
 CACHE_TTL = {'track': 30, 'artist': 7, 'album': 30, 'playlist': 7, 'album_track': 100}  # days
-
-def create_tables():
-    with db:
-        db.create_tables([Box, Track, Stats_Raw, Album, Artist, Genre,
-                          TrackArtist, AlbumArtist, ArtistGenre,
-                          Playlist, PlaylistTrack])
 
 # One migration run at a time: main.py builds a handler per start attempt, and each
 # one built without a database leaves a thread behind, waiting for it.
@@ -266,9 +247,6 @@ class DatabaseHandler():
         query = Box.select()
         return self.transform_query_to_list(query)
 
-    def box_exists(self, uid):
-        return Box.select().where(Box.uid == uid).exists()
-
     def new_box(self, uid):
         """Create an empty box with the given uid. Unlike create_box, lets
         IntegrityError propagate — callers must check box_exists first."""
@@ -395,13 +373,6 @@ class DatabaseHandler():
                                  (b.get('description') or b.get('uid') or '').lower()))
         return rows
 
-    def get_box_by_data(self, data):
-        self.log.info(f'searching for box with data: {data}')
-        query = Box.select().where(Box.data == data)
-        results = self.transform_query_to_list(query)
-        if len(results) > 0:
-            return results[0] 
-
     def get_box_by_option_type(self, option_type):
         #self.log.info(f'searching for box with option_type: {option_type}')
         query = Box.select().where(Box.option_type == option_type)
@@ -432,12 +403,6 @@ class DatabaseHandler():
             return results[0]
         return None
 
-    def get_media_box(self, uid):
-        results = self.get_box_by_uid(uid)
-        if len(results > 0):
-            box = results[0]
-            return box.data
-    
     def box_exists(self, uid):
         if len(Box.select().where(Box.uid == uid)) > 0:
             return True
@@ -463,10 +428,6 @@ class DatabaseHandler():
             self.log.error(err)
             return self.get_stat_by_uri(uri)
     
-    def get_all_stats(self):
-        query = Track.select()
-        return self.transform_query_to_list(query)
-    
     def get_stat_by_uri(self, uri):
         # Match the canonical (no ?max_results) URI OR the raw one, so lookups work whether
         # or not the row has been migrated yet (safe rollout on un-migrated DBs).
@@ -487,21 +448,6 @@ class DatabaseHandler():
         if len(results) > 0:
             return results[0] '''
 
-    def get_end_stat(self, uri):
-        end = 0
-        results = self.get_stat_by_uri(uri)
-        if results:
-            end = results.read_end
-        return end
-
-    def get_pos_stat(self, uri):
-        pos = 0
-        results = self.get_stat_by_uri(uri)
-        if results:
-            pos = results.read_position
-        return pos
-
-    
     def stat_exists(self, uri):
         canon = self.podcast_uri_remove_max_results(uri)
         if canon != uri:
@@ -1184,16 +1130,6 @@ class DatabaseHandler():
             uris = [o.uri for o in results]
             return uris
 
-    def get_stat_raw_by_hour1(self, read_hour, window=0, limit=1):
-        if window > 0:
-            query = Stats_Raw.select().where((Stats_Raw.read_hour.between(read_hour - window, read_hour + window))&(Stats_Raw.uri.contains("local"))).order_by(fn.Rand()).limit(limit)
-        else:
-            query = Stats_Raw.select().where((Stats_Raw.read_hour == read_hour)&(Stats_Raw.uri.contains("local"))).order_by(fn.Rand()).limit(limit)
-        results = self.transform_query_to_list(query)
-        if len(results) > 0:
-            uris = [o.uri for o in results]
-            return uris
-
     def get_uris_new_notread(self, limit=1):
         # Tracks tagged 'new', completed at least once, never skipped — no time constraint
         query = Track.select().where(
@@ -1600,9 +1536,6 @@ class DatabaseHandler():
             print(f"count_spotify_tracks_without_features error: {e}")
             return -1
 
-    def update_track_mood(self, uri, mood):
-        Track.update(mood=mood).where(Track.uri == uri).execute()
-
     def update_track_features(self, uri, mood=None, energy=None, valence=None):
         updates = {}
         if mood is not None:
@@ -1704,13 +1637,6 @@ class DatabaseHandler():
         except Exception:
             return False
 
-    def is_track_disliked(self, uri):
-        try:
-            t = Track.get_or_none(Track.uri == uri)
-            return bool(t and t.disliked)
-        except Exception:
-            return False
-
     def episodes_done(self, uris):
         """{episodeid.item_key: when (naive UTC) or None} for the spoken items among
         *uris* that were finished or rejected, under THIS uri or under any other
@@ -1752,41 +1678,6 @@ class DatabaseHandler():
         except Exception as e:
             self.log.error(f"disliked_uris: {e}")
             return set()
-
-    def get_tracks_by_mood_features(self, energy_target, valence_target, radius, genre_names=None, limit=25):
-        """Return shuffled URIs of tracks within [energy_target±radius, valence_target±radius].
-
-        Optionally restricts to tracks whose primary artist belongs to one of genre_names.
-        Excludes tracks with NULL energy/valence.
-        """
-        try:
-            q = (Track.select(Track.uri)
-                 .where(
-                     Track.energy.is_null(False) &
-                     Track.valence.is_null(False) &
-                     (fn.ABS(Track.energy - energy_target) <= radius) &
-                     (fn.ABS(Track.valence - valence_target) <= radius)
-                 ))
-
-            if genre_names:
-                genre_ids = [g.id for g in Genre.select().where(Genre.name << genre_names)]
-                if genre_ids:
-                    artist_ids = [ag.artist_id for ag in
-                                  ArtistGenre.select(ArtistGenre.artist_id)
-                                  .where(ArtistGenre.genre_id << genre_ids)]
-                    if artist_ids:
-                        track_uris_in_genre = [ta.track_uri for ta in
-                                               TrackArtist.select(TrackArtist.track_uri)
-                                               .where(TrackArtist.artist_id << artist_ids,
-                                                      TrackArtist.position == 0)]
-                        q = q.where(Track.uri << track_uris_in_genre)
-
-            uris = [r.uri for r in q.namedtuples()]
-            random.shuffle(uris)
-            return uris[:limit]
-        except Exception as e:
-            print(f"get_tracks_by_mood_features error: {e}")
-            return []
 
     def get_mood_distribution(self):
         """Return energy/valence stats for UI calibration: count, mean, std per axis."""
@@ -2704,16 +2595,6 @@ class DatabaseHandler():
             }).on_conflict_ignore().execute()
         except Exception as e:
             print(f"save_playlist_track error: {e}")
-
-    def get_playlist(self, playlist_id):
-        """Return Playlist from cache, or None if missing/stale (TTL 7 days)."""
-        try:
-            p = Playlist.get_by_id(playlist_id)
-            if self.is_cache_fresh(p.cached_at, 'playlist'):
-                return p
-        except Playlist.DoesNotExist:
-            pass
-        return None
 
     def get_playlist_track_uris(self, playlist_id):
         """Return cached track URIs for a playlist, or empty list if none."""
@@ -3842,18 +3723,6 @@ class DatabaseHandler():
             action='update', update={'volume_boost_pct': val},
         ).execute()
 
-    def count_rf_shows(self):
-        try:
-            return PodcastChannel.select(PodcastChannel.id).where(PodcastChannel.kind == 'rf').count()
-        except Exception:
-            return 0
-
-    def count_rf_taxonomies(self):
-        try:
-            return RfTaxonomy.select(RfTaxonomy.id).count()
-        except Exception:
-            return 0
-
     def search_rf_shows(self, query, limit=15, offset=0):
         """Keyword search over the RF show catalogue, in directory row shape.
         Ordered so OFFSET paging is stable (MySQL OFFSET without ORDER BY is
@@ -4251,32 +4120,3 @@ class DatabaseHandler():
         except Exception as e:
             print(f"get_playlist_log error: {e}")
         return {'log': rows}
-
-
-if __name__ == "__main__":
-
-    models = generate_models(db)
-    print('MODEL TAG')
-    print_model(models['box'])
-
-    mydb = DatabaseHandler()
-
-    print('ALL TAGS')
-    boxs = mydb.get_all_boxs()
-    pprint.pprint(boxs)
-
-    print('creating')
-    mydb.create_box('super_uid2', 'super_media')
-
-    print('searching')
-    for box in Box.select().where(Box.uid.contains('super')):
-        print(box)
-
-        print('removing')
-        box.delete_instance() 
-    
-    print('searching')
-    for box in Box.select().where(Box.uid.contains('super')):
-        print(box)
-    
-    # create_tables()

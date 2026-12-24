@@ -1,11 +1,9 @@
-import datetime, time, sys, contextlib, random, subprocess, os, threading, math, re
-#import numpy as np
-import random
+import contextlib, datetime, random, re, threading, time
 from mopidy_podcast import Extension, feeds
 from urllib import parse, error as url_error
 
 import o2m_core.util as util
-from o2m_core.dbhandler import DatabaseHandler, Track, Stats_Raw, Box
+from o2m_core.dbhandler import DatabaseHandler, Track, Box
 from o2m_core.o2mmodels import Playlist
 from o2m_core.spotifyhandler import SpotifyHandler, SpotifyRateLimited
 from o2m_core import radiofrance as rf
@@ -2727,7 +2725,6 @@ class O2mToMopidy:
             smart = ((getattr(box, 'option_sort', None) or 'smart') == 'smart')
 
             #DB Regulation (tmp)
-            #self.reg_box_db(box)
             content = 0
 
             # Looping on hybrid playlist (delimited by \n)
@@ -3832,15 +3829,6 @@ class O2mToMopidy:
             except Exception as e:
                 print(f"warmup_radiofrance({entity_type}) error: {e}")
 
-    def get_unfinished_podcasts(self, max_results=15):
-        uris = []
-        self.dbHandler.get_unfinished_pattern("")
-        #shows = self.get_podcast_from_url(self.uri)
-        '''for item in shows:
-            if self.dbHandler.get_end_stat(item.uri) == 0:
-                uris.append(item.uri)'''
-        return uris
-
 #MOPIDY LIVE CONTROL
     def reload_active_boxes(self):
         """Rebuild the tracklist by re-running box_action on EVERY active box.
@@ -4856,9 +4844,6 @@ class O2mToMopidy:
         uris = self.spotifyHandler.get_album_all_tracks(album_uri, limit)
         return uris
 
-    def get_spotify_library(self,limit):
-        return self.spotifyHandler.get_library_tracks(limit)
-
     def get_common_tracks(self,read_hour,window,limit):
         pattern = "track:"
         if not self.local and self.username != None: pattern = "spotify:track"
@@ -5170,49 +5155,6 @@ class O2mToMopidy:
         if track_uri:
             return self.get_active_box_by_uri(track_uri)
         return None
-
-    def get_option_for_box_uri(self, uri, optionName):
-        box = self.get_active_box_by_uri(uri)
-        if box is not None:
-            attr = getattr(box, optionName)
-            if attr is not None:
-                if attr != '':
-                    return getattr(box, optionName, None)
-        return getattr(self, optionName, None)
-
-    def get_option_for_box(self, box, optionName):
-        if box is not None:
-            attr = getattr(box, optionName)
-            if attr is not None:
-                if attr != '':
-                    return getattr(box, optionName, None)
-        return getattr(self, optionName, None)
-
-    def get_option_discover_level_for_box(self, uri):
-        box = self.get_active_box_by_uri(uri)
-        if box is not None:
-            if box.option_discover_level is not None:
-                if box.option_discover_level != '':
-                    return box.option_discover_level
-        return self.discover_level
-
-
-    # Track DB Regulation (tmp)
-    def reg_stat_track(self, stat):
-        if (stat.read_count - stat.read_count_end) > stat.skipped_count:
-            stat.skipped_count = stat.read_count - stat.read_count_end
-        if stat.read_count_end > 0 and (
-            stat.day_time_average == None or stat.day_time_average == 0
-        ):
-            stat.day_time_average = stat.last_read_date.hour
-        stat.update()
-        stat.save()
-
-    # Box DB Regulation (tmp)
-    def reg_box_db(self, box):
-        if box.option_type == '': box.option_type='library'
-        box.update()
-        box.save()
 
     # Update raw stat when finished, skipped or system stopped (if possible)
     def update_stat_raw(self, uri):
@@ -5924,7 +5866,6 @@ class O2mToMopidy:
             pass
         return 'podcast'
 
-    # Auto Filling playlist
     def _new_discovery_boxes(self):
         """The DISCOVERY 'new' boxes — those carrying the newrecent/newnotcompleted
         directives (e.g. 'Nouveautés'), i.e. the real "new inbox". Excludes ad-hoc
@@ -6063,21 +6004,6 @@ class O2mToMopidy:
 
 
     # Auto Filling playlist 
-    def autofill_spotify_playlist0(self, playlist_uri,uri):
-        try: 
-            #Toadd : test if writable
-            print(f"Autofill, playlist_uri : {playlist_uri} uri : {uri}")
-            if 'spotify:playlist' in playlist_uri and ('spotify:track' in uri[0]) :
-                playlist_id = playlist_uri.split(":")[2]
-                track_id = uri[0].split(":")[2]
-                if self.spotifyHandler.is_track_in_playlist(self.username,track_id,playlist_id) == False:
-                    print (f"Auto Filling playlist with self.username: {self.username}, playlist: {playlist_uri}, track.uri: {uri}")
-                    result = self.spotifyHandler.sp.user_playlist_add_tracks(self.username, playlist_id, uri)
-                else: result = 'already in'
-                return (result)
-        except Exception as val_e: 
-            print(f"Erreur : {val_e}")
-
     # Auto Filling playlist 
     # ── Radio now-playing + auto-save ────────────────────────────────────────
     def start_radio_watcher(self):
@@ -6470,26 +6396,3 @@ class O2mToMopidy:
     # Appelle ou rappelle la fonction de recommandation pour allonger la tracklist et poursuivre la lecture de manière transparente
     def update_tracks(self):
         print("should update tracks")
-
-    # Pour le debug, print en console dans le détail les boxs détectés et retirés
-    # TODO : Déplacer dans la partie NFCreader, plus très utile ici ?
-    def pretty_print_nfc_data(self, addedCards, removedCards):
-        print("-------")
-        print("NFC TAGS CHANGED!")
-        print(
-            "COUNT : \n     ADDED : {}  \n     REMOVED : {} ".format(
-                len(addedCards), len(removedCards)
-            )
-        )
-        print("ACTIONS : ")
-        print(
-            "     ADDED : {} \n     REMOVED : {}".format(
-                [x.reader + " : " + x.id for x in addedCards],
-                [x.reader + " : " + x.id for x in removedCards],
-            )
-        )
-
-        print("CURRENT CARDS ACTIVED : ")
-        for key, card in self.activecards.items():
-            print("     Reader : {} with card : {} ".format(key, card.id))
-        print("-------")

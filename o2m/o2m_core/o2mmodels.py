@@ -1,6 +1,5 @@
-import sys, datetime, json
+import sys, datetime
 from peewee import (
-    UUIDField,
     AutoField,
     CharField,
     IntegerField,
@@ -12,12 +11,11 @@ from peewee import (
     CompositeKey,
     Model,
     InterfaceError,
-    OperationalError,
     MySQLDatabase,
     SQL,
 )
 from playhouse.migrate import migrate, MySQLMigrator, SqliteDatabase, SqliteMigrator
-from playhouse.shortcuts import ReconnectMixin, model_to_dict, dict_to_model
+from playhouse.shortcuts import ReconnectMixin
 
 sys.path.append(".")
 import o2m_core.util as util
