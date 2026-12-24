@@ -1,0 +1,17 @@
+# The Home Assistant bridge on a native install, see README.md in this folder:
+#   sudo cp homeassistant/o2m-mqtt.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now o2m-mqtt
+[Unit]
+Description=O2M in Home Assistant, over MQTT
+After=network-online.target o2m.service
+Wants=network-online.target
+
+[Service]
+User=pi
+EnvironmentFile=/etc/o2m-mqtt.env
+ExecStart=/home/pi/o2m/venv/bin/python -u /home/pi/o2m/homeassistant/o2m_mqtt.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

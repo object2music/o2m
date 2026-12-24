@@ -9,6 +9,10 @@ Two ways, same application:
 | Database | included (MySQL 5.7) | MariaDB from apt |
 | Choose it for | a server in a cupboard, multi-room | one box plugged into the speakers, with an NFC reader |
 
+There is a third way, **experimental**: O2M installed as [packages of an existing
+Mopidy](INSTALL-MOPIDY.md), with nothing else to run. And O2M can be driven from
+[Home Assistant](homeassistant/README.md), whichever way it is installed.
+
 The Docker stack does not run on a Raspberry Pi as it is: the `mysql:5.7` and
 `jaedb/snapserver` images are published for amd64 only.
 

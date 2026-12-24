@@ -27,6 +27,7 @@ Raspberry Pi.
 |---|---|
 | A PC or a server (amd64) with Docker | [INSTALL-DOCKER.md](INSTALL-DOCKER.md) |
 | A Raspberry Pi, or any Debian 13 machine, without Docker | [INSTALL-PI.md](INSTALL-PI.md) |
+| A Mopidy 4 already running (experimental) | [INSTALL-MOPIDY.md](INSTALL-MOPIDY.md) |
 
 Start with [INSTALL.md](INSTALL.md): it lists the accounts and keys both need, and
 what to do the first time you open the page.
@@ -45,6 +46,8 @@ what to do the first time you open the page.
 |---|---|
 | `o2m/` | the service: API, selection engine (`o2m_core/`), web page (`static/`) |
 | `mopidy/` | the Mopidy 4 image and [`mopidy-o2m`](mopidy/mopidy-o2m/README.md), O2M's Mopidy extension |
+| `packaging/` | the O2M service as a Python package, for the extension to start |
+| `homeassistant/` | the [MQTT bridge](homeassistant/README.md) to Home Assistant |
 | `spotdl/` | optional downloader feeding the offline cache |
 | `snapserver/` | Snapcast configuration |
 | `o2m/samples/` | configuration, systemd and database samples |
