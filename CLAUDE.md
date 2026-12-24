@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them) `test_audiofeatures.py` (what is measured on the sound, and where it may be written), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -121,7 +121,7 @@ file, and a name exists once per class. **A new rule goes in the core, never in 
   - **Offline views**: `CacheMembership` (an item served by a box, from a source — see *The cache's layout*).
   - **Pictures**: `BoxImage` (a picture uploaded for a box, keyed by the sha1 of its bytes — see *A box's picture* below).
 
-  **Schema migrations**: `SCHEMA_VERSION` (currently **38**) plus an ordered `_MIGRATIONS` list, applied at startup by `ensure_schema`. **Migrations must be additive only** — o2m_0 (prod) and o2m_1 (dev) share the same database, so an older image must keep running against a newer schema. Use `_add_column_safe`; never drop or retype a column a released version reads.
+  **Schema migrations**: `SCHEMA_VERSION` (currently **39**) plus an ordered `_MIGRATIONS` list, applied at startup by `ensure_schema`. **Migrations must be additive only** — o2m_0 (prod) and o2m_1 (dev) share the same database, so an older image must keep running against a newer schema. Use `_add_column_safe`; never drop or retype a column a released version reads.
 
   **A NOT NULL column added by a migration must carry `constraints=[SQL('DEFAULT …')]`.** Peewee's `default=` is a Python-side value and emits no SQL DEFAULT, so the column lands `NOT NULL` with none — and the shared database runs `STRICT_TRANS_TABLES`, where an INSERT that omits the column is rejected outright (`Field 'x' doesn't have a default value`). Every INSERT from an image whose model predates the column omits it, which is precisely the case "additive only" exists to protect. Caught on `disliked` (v24) an hour after it shipped, repaired by v25; `liked`, `read_count` and `skipped_count` all carry a SQL default, which is why nothing had ever hit it.
 
@@ -2681,6 +2681,23 @@ Tracks carry three enrichment fields (added via DB migrations v5/v6):
   The theme named Dark is a palette, not this mood, and keeps its name.
 - `energy` FLOAT — 0.0 (sleep/ambient) → 1.0 (metal/hardcore)
 - `valence` FLOAT — 0.0 (dark/grief) → 1.0 (joyful/euphoric)
+
+### Measured on the sound first (`o2m_core/audiofeatures.py`, migration **v39**)
+ReccoBeats gives energy, valence, tempo, key and mode by SPOTIFY ID, 40 tracks a request, no
+key. The tags need an artist's name, and 13,500 of the 14,760 tracks played here without a mood
+had none in the database (2026-12-24): only an id reaches them, and it knew 180 of 240.
+- **Asked before the tags** at a fill, at the end of a play and at startup (`warmup_sound`, 1,000
+  tracks, those without a mood first, the most played first; `GET /api/warmup_sound?limit=`).
+- **A mood that exists is never replaced** (`save_sound`): it fills NULL and `_`, unlocked. Tempo,
+  `major` (1 / 0) and `music_key` (0 = C) go on every track. `mood_source` says where a mood
+  comes from: `sound`, `tags`, `hand`, NULL before v39. So one source can be redone alone.
+- **Its scale is put on ours** (`on_our_scale`, `MIDDLE`): the middle track stays the middle
+  track. As it is, two tracks in five would have read `dark` against one in twenty.
+- **How good it is, is not known**: over 720 tracks it agrees with the Last.fm days at 0.40 on
+  energy and 0.10 on valence (correlation), and those came from a table of tags, not from an ear.
+- **Tempo is not energy and major is not bright**: correlations of 0.05 to 0.25 and 0.04 to 0.08.
+- One company, no published rate limit: paced, left alone 30 min after a refusal, and
+  every answer is kept (`sound_at`; a track it does not know is asked again after 90 days).
 
 ### Four filling paths
 
