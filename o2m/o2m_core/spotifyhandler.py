@@ -1,5 +1,6 @@
 import configparser, os, json, sys, random, re, time, threading
 from pathlib import Path
+import requests
 import spotipy as spotipy
 import o2m_core.util as util
 
