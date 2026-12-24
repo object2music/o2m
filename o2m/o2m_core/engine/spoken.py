@@ -36,9 +36,16 @@ class SpokenMixin:
     # once — the prefetch in tracklistappend_box, then the dispatch — short enough
     # that a new episode is seen on the next activation.
     _FEED_TTL = 120
+    # A HOST that did not answer is left alone this long. A failure used to be
+    # forgotten at once, so a dead host cost its timeout again for each of its feeds,
+    # after the prefetch had already paid it: 40 s per reading of a box holding three
+    # feeds of podcasts.nova.fr, down on 2026-12-24.
+    _FEED_DOWN_TTL = 300
     def _feed_items(self, url):
         """The items of one feed, fetched and parsed, memoised _FEED_TTL seconds.
-        Failures raise and are not cached: a timeout is an accident of the minute.
+        Failures raise. Only a host that did not answer is remembered
+        (_FEED_DOWN_TTL): an HTTP error or a malformed feed is about one address,
+        and comes back at once.
 
         Every fetch shares ONE SSLContext. Building one loads the whole CA store,
         which costs 0.64s on the Raspberry Pi 3B (OpenSSL 3.0) — urllib builds a
@@ -48,6 +55,10 @@ class SpokenMixin:
         hit = cache.get(key)
         if hit and time.time() - hit[0] < self._FEED_TTL:
             return hit[1]
+        host = parse.urlsplit(url).netloc
+        down = self.__dict__.setdefault('_feed_down', {})
+        if time.time() < down.get(host, 0):
+            raise url_error.URLError(f"{host} is not answering")
         opener = self.__dict__.get('_feed_opener')
         if opener is None:
             import ssl
@@ -56,9 +67,16 @@ class SpokenMixin:
             # Same User-Agent as mopidy-podcast's own opener.
             opener.addheaders = Extension.get_url_opener({"proxy": {}}).addheaders
             self._feed_opener = opener
-        f = opener.open(url, timeout=10)
-        with contextlib.closing(f) as source:
-            feed = feeds.parse(source)
+        try:
+            f = opener.open(url, timeout=10)
+            with contextlib.closing(f) as source:
+                feed = feeds.parse(source)
+        except url_error.HTTPError:
+            raise
+        except OSError:   # refused, unreachable, timed out (URLError included)
+            down[host] = time.time() + self._FEED_DOWN_TTL
+            raise
+        down.pop(host, None)
         items = list(feed.items(self.option_sort))
         cache[key] = (time.time(), items)
         return items
