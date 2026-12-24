@@ -469,7 +469,10 @@ if __name__ == "__main__":
 
     def _edit_secret():
         """Secret de signature du cookie, auto-généré et persisté (pas de .env requis)."""
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.edit_cookie_secret')
+        # O2M_DATA_DIR: an installed package cannot be written to, and an upgrade
+        # would take the secret away.
+        path = os.path.join(os.environ.get('O2M_DATA_DIR')
+                            or os.path.dirname(os.path.abspath(__file__)), '.edit_cookie_secret')
         try:
             with open(path) as f:
                 s = f.read().strip()

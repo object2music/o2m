@@ -59,7 +59,11 @@ def get_config_file(filename):
     mac_path = str(Path.home()) + "/.config/mopidy/" + filename
     config_path = None
 
-    if path.exists(linux_path):
+    # Named by whoever starts the service: the Mopidy extension writes one per install.
+    named = os.environ.get('O2M_CONF')
+    if named and filename == 'o2m.conf':
+        config_path = named
+    elif path.exists(linux_path):
         config_path = linux_path
     elif path.exists(mac_path):
         config_path = mac_path

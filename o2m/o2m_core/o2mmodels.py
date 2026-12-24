@@ -21,6 +21,7 @@ from playhouse.shortcuts import ReconnectMixin, model_to_dict, dict_to_model
 
 sys.path.append(".")
 import o2m_core.util as util
+from o2m_core.sqlitedb import O2mSqlite
 
 
 class ReconnectMySQLDatabase(ReconnectMixin, MySQLDatabase):
@@ -91,11 +92,11 @@ if "db_type" in config_o2m:
         )
     elif db_type == "sqlite":
         database_path = config_o2m["db_sqlite_path"]
-        db = SqliteDatabase(database_path)
+        db = O2mSqlite(database_path)
 
 # Si rien n'est spécifié -> base par défaut
 if db == None:
-    db = SqliteDatabase("data.db")
+    db = O2mSqlite("data.db")
 
 
 # Where the database is, for the one question that must be answerable without
@@ -1121,6 +1122,11 @@ def setup_database():
             fn(migrator)
             _set_schema_version(version)
             print(f"[DB] schema version is now v{version}")
+
+    if current == 0 and isinstance(db, SqliteDatabase):
+        # A new file has no history to read the last plays back from, and the
+        # statement that does it is MySQL's.
+        CacheMeta.insert(key='backfill_last_play_seq', value_int=1).on_conflict_ignore().execute()
 
     if current >= SCHEMA_VERSION:
         print(f"[DB] schema up to date (v{SCHEMA_VERSION})")

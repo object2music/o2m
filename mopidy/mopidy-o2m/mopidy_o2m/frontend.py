@@ -44,6 +44,7 @@ import urllib.request
 import pykka
 from mopidy import core
 
+from .service import Service, api_url
 from .watchdog import CoreWatchdog
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ class O2mFrontend(pykka.ThreadingActor, core.CoreListener):
     def __init__(self, config, core):
         super().__init__()
         self.core = core
-        self._api_url = config["o2m"]["api_url"].rstrip("/") + "/"
+        self._api_url = api_url(config)
         self._enabled = config["o2m"]["forward_events"]
         self._queue = queue.Queue(maxsize=_QUEUE_MAX)
         self._worker = None
@@ -69,11 +70,17 @@ class O2mFrontend(pykka.ThreadingActor, core.CoreListener):
             probe=lambda timeout: self.core.playback.get_time_position().get(timeout=timeout),
             limit=config["o2m"].get("watchdog_timeout", 180) or 0,
         )
+        self._service = None
+        if config["o2m"].get("serve"):
+            from . import Extension  # noqa: PLC0415 — the package imports this module
+            self._service = Service(config, Extension.get_data_dir(config))
 
     def on_start(self):
         # Before the forwarding switch: a wedged core is worth catching whether
         # or not the events go to o2m in-process.
         self._watchdog.start()
+        if self._service:
+            self._service.start()
         if not self._enabled:
             logger.info("O2M: event forwarding disabled (forward_events = false)")
             return
@@ -85,6 +92,8 @@ class O2mFrontend(pykka.ThreadingActor, core.CoreListener):
 
     def on_stop(self):
         self._watchdog.stop()
+        if self._service:
+            self._service.stop()
         # Sentinel rather than a flag: it also wakes the worker out of its
         # blocking get() immediately.
         if self._worker:

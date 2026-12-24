@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+# The whole O2M service as a package, for an install with no checkout: Mopidy starts it
+# (mopidy/mopidy-o2m, `serve = true`). Docker and the native Pi install do not use it,
+# they run the `o2m/` folder as it is. Not to be confused with `o2m/pyproject.toml`,
+# which declares the core alone (o2m-core). The files are listed in setup.py.
+[project]
+name = "o2m-service"
+version = "0.5.0"
+description = "O2M: physical objects that play and mix music, podcasts and radio on Mopidy"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-only" }
+authors = [{ name = "Patrick Vincent" }]
+dynamic = ["dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/object2music/o2m"
