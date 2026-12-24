@@ -151,7 +151,7 @@ sudo cp o2m_nfc.service /etc/systemd/system/
 sudo systemctl enable --now o2m_nfc
 ```
 
-A tag never seen before creates an empty box: open it on the page to give it content.
+A new tag has to be linked to a box first: see [Objects](GUIDE.md#objects) in the guide.
 The reader's own README covers its watchdog.
 
 ## Infrared remote

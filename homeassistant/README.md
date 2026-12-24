@@ -55,8 +55,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now o2m-mqtt
 ## Ideas
 
 **Your phone as the NFC reader.** Every tag scanned with the Home Assistant app, or by an
-ESPHome reader, is handed to O2M as if it had been put on its own reader. A tag O2M has never
-seen becomes a new box, ready to be filled in the page.
+ESPHome reader, is handed to O2M as if it had been put on its own reader. A new tag
+has to be [linked to a box](../GUIDE.md#objects) first.
 
 ```yaml
 automation:
