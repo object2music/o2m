@@ -1,0 +1,234 @@
+/* ══ The queue's dashboard — behaviour and rationale: static/queuedash.js ═════ */
+
+/* The categorical palette, in the slot order it was checked in (adjacent pairs,
+   colour blindness and normal vision) on the four grounds of the themes: white,
+   Bulletin's cream, and the two dark ones. On the light grounds four slots sit
+   under 3:1, which is why the legend always says every figure in words. */
+#queue-dash {
+  --qd-1: #338ced; --qd-2: #e76624; --qd-3: #00a888; --qd-4: #d28e05;
+  --qd-5: #e24d8b; --qd-6: #0aac23; --qd-7: #9887ef; --qd-8: #eb6263;
+  --qd-other: #8a8a8a; --qd-hidden: #a8a8a8;
+  --qd-none: color-mix(in srgb, var(--muted) 32%, transparent);
+  --qd-k1: #b6d5f8; --qd-k2: #6aabf1; --qd-k3: #257de0; --qd-k4: #1757ac;
+  padding: calc(8px * var(--ui)) calc(14px * var(--ui)) calc(4px * var(--ui));
+  --qd-soft: color-mix(in srgb, var(--text) 70%, transparent);
+  color: var(--text); min-width: 0;
+}
+[data-theme="creme"] #queue-dash, [data-theme="bulletin"] #queue-dash,
+[data-theme="mono"] #queue-dash, [data-theme="overprint"] #queue-dash {
+  --qd-1: #257de0; --qd-2: #f47230; --qd-3: #00b894; --qd-4: #f2a600;
+  --qd-5: #ee7fac; --qd-6: #008a17; --qd-7: #6a4ce2; --qd-8: #ec4647; --qd-hidden: #8a8a8a;
+  --qd-k1: #0e3d7e; --qd-k2: #1b64be; --qd-k3: #338ced; --qd-k4: #6aabf1;
+}
+#queue-dash[hidden], .offline-mode #queue-dash { display: none; }
+
+/* ── The four figures, which are the tabs ── */
+.qd-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(6px * var(--ui)); }
+.qd-tab {
+  background: none; border: 0; border-top: calc(2px * var(--ui)) solid var(--border);
+  padding: calc(5px * var(--ui)) 0 calc(4px * var(--ui)); text-align: left; cursor: pointer;
+  color: var(--muted); font-family: var(--font); min-width: 0; transition: color .15s, border-color .15s;
+}
+.qd-tab b {
+  display: block; font-size: var(--t-body-l); line-height: 1.15; font-weight: 700;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.qd-tab span {
+  display: block; font-size: var(--t-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.qd-tab:hover, .qd-tab.active { color: var(--text); }
+.qd-tab.active { border-top-color: var(--accent); }
+
+/* ── The dots ── */
+.qd-dots { position: relative; margin-top: calc(8px * var(--ui)); cursor: pointer; transition: height .35s ease; }
+.qd-dot, .qd-ring { position: absolute; left: 0; top: 0; width: var(--cell); height: var(--cell); }
+.qd-dot { transition: transform .55s cubic-bezier(.3, .8, .3, 1); }
+.qd-dot::before, .qd-ring::before {
+  content: ''; position: absolute; inset: 14%; border-radius: 50%;
+  transition: transform .4s cubic-bezier(.3, 1.5, .5, 1), background-color .3s, opacity .3s;
+}
+.qd-dot::before { background: var(--c); }
+.qd-dot.entering { transition: none; }
+.qd-dot.entering::before { transform: scale(0); }
+.qd-dot.past::before { opacity: .3; }                /* already behind the one playing */
+.qd-dot.now::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(1.5px * var(--ui)) solid var(--text);
+}
+.qd-ring::before { border: 1px solid var(--muted); opacity: .55; }
+
+/* ── The bar ── */
+.qd-bar { display: flex; gap: 2px; height: calc(6px * var(--ui)); margin-top: calc(8px * var(--ui)); }
+.qd-bar i { flex: 0 1 0; min-width: 2px; border-radius: calc(2px * var(--ui)); transition: flex-grow .5s ease, background-color .3s; }
+
+/* ── Legend, or the steps of a fill. Its lines are kept so that neither pushes
+      the matrix down when it takes the other's place. ── */
+.qd-detail {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: calc(3px * var(--ui)) calc(12px * var(--ui));
+  margin-top: calc(7px * var(--ui)); min-height: calc(35px * var(--ui)); font-size: var(--t-label); line-height: calc(16px * var(--ui));
+}
+.qd-key { display: inline-flex; align-items: center; gap: calc(5px * var(--ui)); min-width: 0; max-width: 100%; }
+.qd-key i { width: calc(8px * var(--ui)); height: calc(8px * var(--ui)); border-radius: 50%; flex: none; }
+.qd-key em {
+  font-style: normal; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: calc(150px * var(--ui));
+}
+.qd-key b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.filling .qd-key { opacity: .7; }
+.filling .qd-key.live { opacity: 1; }
+.filling .qd-key.live em { text-decoration: underline; text-decoration-color: var(--accent);
+  text-decoration-thickness: calc(2px * var(--ui)); text-underline-offset: calc(3px * var(--ui)); }
+.qd-line {
+  font-size: var(--t-label); line-height: calc(16px * var(--ui)); min-height: calc(16px * var(--ui));
+  margin-top: calc(3px * var(--ui)); color: var(--text); opacity: .75;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+
+/* ── The other form: rows of squares, each one the whole queue ── */
+.qd-rows, #queue-dash.rows > :not(.qd-rows, .qd-line) { display: none; }
+#queue-dash.rows > .qd-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(9px * var(--ui)); }
+.qd-row[hidden] { display: none; }
+/* One hue per row, five far apart, taken from the categorical palette above and the SAME
+   in every theme: drawn from each charter they came out alike (Mono and Overprint have
+   two inks, dark three oranges). Three stops from strong to faint, on light grounds and
+   on dark ones; queuedash.js spreads the groups between them. Amber sits lighter than
+   the rest, dark amber being a brown. */
+.qd-row[data-row="status"] { --r1: #85bbff; --r2: #2c83e6; --r3: #004991; }
+.qd-row[data-row="origin"] { --r1: #fe968e; --r2: #e33d40; --r3: #8f0014; }
+.qd-row[data-row="mood"] { --r1: #ffc671; --r2: #d19007; --r3: #7a5202; }
+.qd-row[data-row="known"] { --r1: #50d855; --r2: #029f1d; --r3: #005b0b; }
+.qd-row[data-row="time"] { --r1: #b1acfe; --r2: #7e64fb; --r3: #4a1bb6; }
+:is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="status"] { --r1: #004b95; --r2: #2c83e6; --r3: #a8cefe; }
+:is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="origin"] { --r1: #940015; --r2: #e33d40; --r3: #feb5ae; }
+:is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="mood"] { --r1: #986600; --r2: #e29b00; --r3: #ffd394; }
+:is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="known"] { --r1: #015f0d; --r2: #029f1d; --r3: #66ec69; }
+:is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) .qd-row[data-row="time"] { --r1: #4d20ba; --r2: #7e64fb; --r3: #c5c3fe; }
+/* One colour for all the rows, a heat map's: the theme's accent, darker and
+   paler. Orange goes to apricot rather than to the pink its own tints are. */
+#queue-dash { --h1: #ffcfa3; --h2: #ff6a10; --h3: #6b2600; }
+[data-theme="overprint"] #queue-dash { --h1: #9c3500; --h2: #ff6a10; --h3: #ffe2c7; }
+[data-theme="mono"] #queue-dash { --h1: #971e00; --h2: #ff3b00; --h3: #fed7ce; }
+:is([data-theme="creme"], [data-theme="bulletin"]) #queue-dash { --h1: #8d0050; --h2: #e85297; --h3: #fecfdf; }
+[data-theme="invert"] #queue-dash {
+  --h1: color-mix(in oklab, var(--hero-accent) 40%, #fff); --h2: var(--hero-accent);
+  --h3: color-mix(in oklab, var(--hero-accent) 40%, #000);
+}
+/* Invert's accent changes with the track, from blue to yellow: held to one lightness. */
+@supports (color: oklch(from red .5 c h)) {
+  [data-theme="invert"] #queue-dash {
+    --h1: oklch(from var(--hero-accent) .87 calc(c * .45) h);
+    --h2: oklch(from var(--hero-accent) .68 c h);
+    --h3: oklch(from var(--hero-accent) .36 calc(c * .5) h);
+  }
+}
+#queue-dash.heat .qd-row { --r1: var(--h1); --r2: var(--h2); --r3: var(--h3); }
+/* The theme's two inks (queuedash.js, INK): the accent, the ink at four strengths, and
+   borders. Drawn over the ground, never mixed with it, Bulletin2's being a picture. */
+#queue-dash { --qd-a: var(--accent); }
+[data-theme="mono"] #queue-dash { --qd-a: #ff3b00; }        /* its --accent is its black */
+[data-skin="bulletin2"] #queue-dash { --qd-a: #EA5498; }   /* and there, a violet beside a violet ink */
+#queue-dash .a1 { --c: var(--qd-a); }
+#queue-dash .a2 { --c: color-mix(in srgb, var(--qd-a) 42%, transparent); }
+#queue-dash .a3 { --c: color-mix(in srgb, var(--qd-a) 10%, transparent); --e: var(--qd-a); }
+#queue-dash .g1 { --c: color-mix(in srgb, var(--text) 74%, transparent); }
+#queue-dash .g2 { --c: color-mix(in srgb, var(--text) 48%, transparent); }
+#queue-dash .g3 { --c: color-mix(in srgb, var(--text) 27%, transparent); }
+#queue-dash .g4 { --c: color-mix(in srgb, var(--text) 15%, transparent); }
+#queue-dash :is(.o1, .o2) { --c: transparent; --e: color-mix(in srgb, var(--text) 42%, transparent); }
+#queue-dash .o2 { --es: dashed; }
+.ink .qd-strip .qd-dot::before { box-sizing: border-box; }
+.ink .qd-strip :is(.a3, .o1, .o2)::before, .ink .qd-key i:is(.a3, .o1, .o2) { border: var(--edge, 1px) var(--es, solid) var(--e); }
+.ink.filling .qd-ring::before { opacity: .3; }
+.qd-keys {
+  display: flex; gap: calc(8px * var(--ui)); white-space: nowrap; overflow: hidden; min-width: 0;
+  font-size: var(--t-label); line-height: calc(16px * var(--ui)); margin-bottom: calc(4px * var(--ui));
+}
+.qd-name { font-weight: 700; flex: none; min-width: calc(42px * var(--ui)); }
+.rows .qd-key { flex: none; cursor: default; }
+.rows .qd-key em { max-width: none; }
+.rows .qd-key em:empty { display: none; }
+/* Joined: the strips as one block, then the legends in the same order. */
+#queue-dash.stack > .qd-rows { gap: 0; }
+.stack .qd-row:not([hidden]) { display: contents; }
+.stack .qd-strip { order: 1; margin-bottom: calc(3px * var(--ui)); }
+.stack .qd-keys { order: 2; margin: 0; line-height: calc(18px * var(--ui)); }
+.stack .qd-row:first-child .qd-keys { margin-top: calc(6px * var(--ui)); }
+/* Named: the title before its row, each figure under its own squares. The keys are in
+   flow, pushed into place by their margin (placeKeys). */
+.named { --qd-title: calc(56px * var(--ui)); }
+#queue-dash.named > .qd-rows { gap: calc(7px * var(--ui)); }
+.named .qd-row:not([hidden]) { position: relative; display: flex; flex-direction: column; padding-left: var(--qd-title); }
+.named .qd-name { position: absolute; left: 0; top: 0; min-width: 0; font-weight: 500; color: var(--qd-soft);
+  font-family: var(--font-mono); font-size: calc(10.5px * var(--ui)); letter-spacing: .04em; text-transform: uppercase; }
+.named .qd-keys { order: 2; gap: 0; margin: calc(3px * var(--ui)) 0 0; overflow: visible; }
+.named .qd-key { position: relative; align-items: baseline; gap: calc(4px * var(--ui)); cursor: pointer; }
+.named .qd-key i { display: none; }
+.named .qd-key b { order: -1; font-size: var(--t-body-s); }
+.named .qd-key em { color: var(--qd-soft); }
+.named .qd-key.picked em { color: var(--text); }
+/* A label that had to move away from its squares says which they are. */
+.named .qd-key.off i { display: block; position: absolute; left: calc(-5px * var(--ui)); top: calc(3px * var(--ui));
+  width: calc(3px * var(--ui)); height: calc(11px * var(--ui)); border-radius: 1px; }
+.named .qd-line { padding-left: var(--qd-title); }
+/* One line per section: the keys lie over the squares, each on its own group, its figure on
+   squares joined into one (paintSingle). */
+.single { --qd-title: calc(56px * var(--ui)); }
+#queue-dash.single > .qd-rows { gap: calc(8px * var(--ui)); }
+.single .qd-row:not([hidden]) { position: relative; padding-left: var(--qd-title); }
+.single .qd-keys { position: absolute; inset: 0 0 0 var(--qd-title); margin: 0; overflow: visible; z-index: 2; pointer-events: none; }
+.single .qd-name { position: absolute; left: calc(-1 * var(--qd-title)); top: 50%; transform: translateY(-50%); min-width: 0;
+  font-weight: 500; color: var(--qd-soft); font-family: var(--font-mono); font-size: calc(10.5px * var(--ui)); letter-spacing: .04em; text-transform: uppercase; }
+.single .qd-key { position: absolute; top: 0; bottom: 0; gap: calc(4px * var(--ui)); padding-left: calc(4px * var(--ui));
+  box-sizing: border-box; cursor: pointer; pointer-events: auto; color: #fff; max-width: none; }
+.single .qd-key i { position: absolute; left: 0; top: 0; height: 100%; border-radius: var(--rad, 2px); }
+.single .qd-key :is(b, em) { position: relative; color: inherit; }
+.single .qd-key em { overflow: visible; }
+/* Black or white, whichever the shade under it carries. */
+@supports (color: oklch(from red l c h)) {
+  .single .qd-key { color: oklch(from var(--c) clamp(.16, (.62 - l) * 1000, 1) 0 0); }
+}
+#queue-dash.single .qd-key:is(.plain, .mix, .a2, .a3, .g3, .g4, .o1, .o2) { color: var(--text); }
+#queue-dash.single .qd-key.g2 { color: #111; }
+#queue-dash.single .qd-key.g1 { color: var(--sheet-bg, var(--bg)); }
+#queue-dash .mix { --c: transparent; --e: color-mix(in srgb, var(--text) 55%, transparent); }
+.single .qd-strip .qd-dot::before { box-sizing: border-box; }
+.single .qd-strip :is(.mix, .a3, .o1, .o2)::before, .single .qd-key:is(.mix, .a3, .o1, .o2) i { border: var(--edge, 1px) var(--es, solid) var(--e); }
+.single .qd-strip .qd-dot.under::before { opacity: 0; transition: none; }
+/* A frame would cross the figure: the entry playing is underlined. */
+.single .qd-strip .qd-dot.now::after { inset: auto var(--gap) calc(-3px * var(--ui)) 0; height: calc(2px * var(--ui));
+  border: 0; border-radius: 1px; background: var(--text); }
+#queue-dash.single .qd-key { opacity: 1; }
+.single .qd-line { padding-left: var(--qd-title); }
+.rows .qd-strip .qd-dot.dim::before { opacity: .16; }
+.rows .qd-key { transition: opacity .2s; }
+.rows .qd-rows:has(.picked) .qd-key:not(.picked) { opacity: .55; }
+.rows .qd-key i { border-radius: calc(2px * var(--ui)); background: var(--c); box-sizing: border-box; }
+.rows.filling .qd-key { opacity: 1; }
+.rows .qd-line { margin-top: calc(6px * var(--ui)); }
+.qd-strip { position: relative; cursor: pointer; }
+.qd-row[data-row="time"] .qd-strip { cursor: default; }
+.qd-strip .qd-dot::before, .qd-strip .qd-ring::before { inset: 0 var(--gap, 1px) var(--gap, 1px) 0; border-radius: var(--rad, 1px); }
+/* Neighbouring shades are close: a wider gap says where a group starts. */
+.qd-strip.one .qd-dot.cut::before { left: 1px; }
+/* A share of the queue is one colour: what is behind is not dimmed here. */
+.qd-strip .qd-dot.past::before { opacity: 1; }
+.qd-strip .qd-dot.now, .qd-strip .qd-dot.hot { z-index: 1; }
+.qd-strip .qd-dot.now::after, .qd-strip .qd-dot.hot::after {
+  content: ''; position: absolute; border-radius: calc(var(--rad, 1px) + 2px);
+  inset: -2px calc(var(--gap, 1px) - 2px) calc(var(--gap, 1px) - 2px) -2px;
+  border: calc(1.5px * var(--ui)) solid var(--text);
+}
+
+/* A phone wraps the same words over three lines — the rows' legends never do. */
+@media (max-width: 699px) {
+  .qd-keys { gap: calc(6px * var(--ui)); }
+  .rows .qd-key { gap: calc(3px * var(--ui)); }
+  .single { --qd-title: calc(48px * var(--ui)); }
+  .single .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
+  .named { --qd-title: calc(48px * var(--ui)); }
+  .named .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
+  .qd-detail { min-height: calc(54px * var(--ui)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qd-dots, .qd-dot, .qd-dot::before, .qd-bar i { transition: none; }
+}

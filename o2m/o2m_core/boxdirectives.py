@@ -124,14 +124,6 @@ def window_matches(window, now=None):
     return cur >= start or cur < end          # wraps midnight
 
 
-def line_applies(line, now=None):
-    """(applies_now, payload) for one raw line, inline window only.
-
-    Blocks need the lines around them, so use iter_lines for a whole box."""
-    window, payload = split_condition(line)
-    return window_matches(window, now), payload
-
-
 def iter_lines(data, now=None):
     """Yield (applies_now, payload) for every content line of a box.
 
@@ -160,25 +152,61 @@ def iter_lines(data, now=None):
     statement should be the one that counts. An unclosed block simply runs to the
     end of the data, which is the forgiving reading.
     """
+    for window, payload in _iter_windows(data):
+        yield window_matches(window, now), payload
+
+
+def _iter_windows(data):
+    """Yield (window, payload) for every content line, the window being the
+    line's own (inline) or its block's — None when the line is ungated. The one
+    walk over a box's lines; iter_lines and _is_gated both read it, so the two
+    cannot disagree about what a block covers.
+
+    The opening brace may sit on the window's line (`08:00-10:00 > {`) or alone
+    on the next one, as most people write a block:
+
+        18:00-09:00 >
+        {
+          mood:calm
+        }
+
+    That second form used to open nothing: the window line gated an empty
+    payload, the `{` was read as a stray line, and everything meant for the
+    block applied at every hour (the install's 'Auto music', 2026-10-04). A
+    window line with nothing after it is only ever the head of a block, so it is
+    read as one when a `{` follows; a lone `{` with no window before it, and a
+    bare window not followed by one, are dropped rather than played."""
     block = None
+    head = None           # a bare 'HH:MM-HH:MM >' waiting for its '{'
     for raw in (data or '').splitlines():
         line = (raw or '').strip()
         if not line:
             continue
         if line == '}':
             block = None
+            head = None
+            continue
+        if line == '{':
+            if head is not None:
+                block = head
+            head = None
             continue
 
         m = _BLOCK_RE.match(line)
         if m:
             window, _ = split_condition(m.group(1) + ' > x')
             block = window
+            head = None
             continue
 
         window, payload = split_condition(line)
+        if window is not None and not payload:
+            head = window
+            continue
+        head = None
         if window is None:
             window = block
-        yield window_matches(window, now), payload
+        yield window, payload
 
 
 def parse_mood(value):
@@ -200,20 +228,9 @@ def parse_mood(value):
 def _is_gated(data, payload, now=None):
     """Was this payload under a window, inline or by block? A gated statement beats
     an ungated one, so the pre-pass has to tell them apart."""
-    block = False
-    for raw in (data or '').splitlines():
-        line = (raw or '').strip()
-        if not line:
-            continue
-        if line == '}':
-            block = False
-            continue
-        if _BLOCK_RE.match(line):
-            block = True
-            continue
-        w, p = split_condition(line)
+    for w, p in _iter_windows(data):
         if p == payload:
-            return w is not None or block
+            return w is not None
     return False
 
 
@@ -258,3 +275,132 @@ def is_directive(payload):
     """True for a line the pre-pass owns, so the dispatch loop can skip it."""
     p = (payload or '').strip()
     return bool(_DL_RE.match(p) or _MOOD_RE.match(p))
+
+
+def is_all_trigger(data, now=None):
+    """True when the only content a box holds right now is `meta_all`: the box is
+    then the ALL button as an object (an NFC card), not a box of its own — /api/box
+    toggles ALL for it instead of toggling the box. Labels (`#`) and directives
+    are not content; a line gated out of its window is not there."""
+    content = [p for ok, p in iter_lines(data, now)
+               if ok and p and not p.startswith('#') and not is_directive(p)]
+    return content == ['meta_all']
+
+
+# Lines whose DRAW reads the mood and the discover level: the AUTO mixes
+# (_mood_pick), a tag, and — through _expand_pick — a Spotify artist, album or
+# playlist on the smart path, which is the default when option_sort is unset.
+_MOOD_DRIVEN_RE = re.compile(r'^(?:auto[a-z_]*:|tag:)')
+_SMART_SPOTIFY_RE = re.compile(r'^spotify:(?:artist|album|playlist):')
+
+
+def depends_on_mood(data, option_sort=None, now=None):
+    """Does a dial change alter what this box would put in the tracklist?
+
+    That is the question a mood/DL gesture has to ask of each active box before
+    rebuilding it: a box of fixed content — an album in order, a radio, a feed —
+    comes back identical, and rebuilding it only stops the music for nothing.
+    Every box does draw a little from the DL at the margin (replacements,
+    recommendations); that is not what this answers.
+
+    Only lines that apply NOW count: a gated-off line is not in the tracklist,
+    and a rebuild would not put it there either. An explicit asc/desc/shuffle
+    sort takes the basic path, where Spotify objects are played whole."""
+    smart = (option_sort or 'smart') == 'smart'
+    for applies, payload in iter_lines(data or '', now):
+        if not applies or not payload or payload.startswith('#'):
+            continue
+        p = payload.strip()
+        if _MOOD_DRIVEN_RE.match(p):
+            return True
+        if smart and _SMART_SPOTIFY_RE.match(p):
+            return True
+    return False
+
+
+def without_includes(data):
+    """The box's data with its `box:` lines taken out, everything else kept as
+    typed (windows, blocks, labels, directives).
+
+    What a mood change rebuilds of a cascade parent: its OWN lines. Refilling it
+    whole would include its children a second time, and the children that are
+    active are judged, and rebuilt, on their own."""
+    out = []
+    for raw in (data or '').splitlines():
+        window, payload = split_condition(raw.strip())
+        if payload.startswith('box:'):
+            continue
+        out.append(raw)
+    return '\n'.join(out)
+
+
+_SPOKEN_LINE_RE = re.compile(r'^(?:podcast\+|podcasts:|auto_podcast:|infos:|rf:|yt:|youtube:|web:|xp:)')
+
+
+def is_spoken_smart(data, option_type=None, option_sort=None):
+    """A box of spoken content, in the broad sense, left to the smart order: typed
+    podcast or info, or naming a feed, a show, a YouTube channel or playlist, a web
+    page, or the AUTO mix with podcasts. A gated line counts at any hour: a window
+    says when a line plays, not what the box is. An explicit asc/desc/shuffle is the
+    box's own statement about sequence."""
+    if (option_sort or 'smart') != 'smart':
+        return False
+    if option_type in ('podcast', 'info'):
+        return True
+    for _applies, payload in iter_lines(data or ''):
+        p = (payload or '').strip()
+        if p and not p.startswith('#') and _SPOKEN_LINE_RE.match(p):
+            return True
+    return False
+
+
+def _ends_inside_block(data):
+    """True when the data's last window block is never closed. Such a block runs
+    to the end of the data (the forgiving reading in _iter_windows), so a line
+    appended after it would silently be gated by it."""
+    block = False
+    head = False
+    for raw in (data or '').splitlines():
+        line = (raw or '').strip()
+        if not line:
+            continue
+        if line == '}':
+            block = head = False
+        elif line == '{':
+            block = block or head
+            head = False
+        elif _BLOCK_RE.match(line):
+            block, head = True, False
+        else:
+            window, payload = split_condition(line)
+            head = window is not None and not payload
+    return block
+
+
+def append_line(data, line, label=None):
+    """Add one content line at the end of a box's data -> (new data, added).
+
+    What 'Add to box' writes. The line is not added again when the box already
+    names it (gated or not: it is in the box, and a second copy would only take
+    a second share of the budget). A '#label' line goes before it, which is how
+    the editor names a line (parseBoxData reads a '#' line before an item as its
+    label). If the data ends inside an unclosed window block, the block is closed
+    first: it already ran to the end, so the existing lines keep their meaning,
+    and the new line plays at every hour like any line added by hand at the end."""
+    if '\n' in (line or '') or '\r' in (line or ''):
+        return data or '', False          # one line, never a smuggled second one
+    line = (line or '').strip()
+    if not line or line.startswith('#'):
+        return data or '', False
+    for _window, payload in _iter_windows(data or ''):
+        if (payload or '').strip() == line:
+            return data or '', False
+    out = (data or '').rstrip('\n')
+    lines = [out] if out.strip() else []
+    if _ends_inside_block(data):
+        lines.append('}')
+    label = ' '.join((label or '').split())
+    if label:
+        lines.append('#' + label)
+    lines.append(line)
+    return '\n'.join(lines), True

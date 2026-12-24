@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "Mopidy-O2M"
-version = "0.4.0"
+version = "0.5.0"
 description = "Mopidy extension for O2M — object-driven playback and playlist building"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,6 +35,11 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Multimedia :: Sound/Audio :: Players",
 ]
+
+# The service itself, for `serve = true`. Not a dependency: with Docker, or with its own
+# systemd unit, it runs elsewhere.
+[project.optional-dependencies]
+service = ["o2m-service"]
 
 [project.urls]
 Homepage = "https://github.com/object2music/o2m"

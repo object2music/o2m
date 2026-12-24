@@ -43,6 +43,129 @@ import urllib.request
 MUSIC_MOUNT = os.environ.get('O2M_MUSIC_MOUNT', '/music')
 _FEED_UA = 'o2m/1.0'
 
+# ─── Which disk do my downloads land on? (the cache pool) ────────────────────
+# `Track.local_uri` is one column on a row every instance shares, and
+# `OfflineRequest` is keyed on the uri alone, so there is exactly one queue row
+# per track in the whole installation. Over several disks that breaks both ways,
+# and both were measured on 2026-10-23: a track the server downloaded reads as
+# held by everyone, and a request the Raspberry Pi queues is drained by the
+# SERVER's spotdl onto the server's disk — `state=done` with a `local_uri` the
+# Pi cannot open.
+#
+# A pool names the DISK, not the machine: the numbered instances point MUSIC_DIR
+# at /home/o2m/music and share one download, which is right and must keep
+# working. `shared` is therefore the default, because it reproduces today's
+# behaviour bit for bit — the same table, the same queue — so an instance that
+# says nothing is unaffected, including o2m_0 running an older image. Isolation
+# is opt-in, exactly like SPOTDL_PRUNE.
+#
+# An environment variable rather than an o2m.conf key, so it sits beside the
+# mount it describes: on the Pi, O2M_MUSIC_MOUNT and this one live in the same
+# systemd drop-in. Read on each call, not frozen at import: it is consulted on
+# the path of a DB lookup, a dict read costs nothing, and a test can set it the
+# way an operator does.
+SHARED_POOL = 'shared'
+
+
+# ─── Where the offline cache sits, as THIS process sees it ───────────────────
+# The same directory `SPOTDL_CACHE_DIR` names (`<media_dir>/cache`), reached
+# through this process's own view of the volume. It is what `localcache` reads
+# when the database cannot be asked what a box holds.
+CACHE_SUBDIR = 'cache'
+
+
+def cache_root() -> str:
+    return os.path.join(MUSIC_MOUNT, CACHE_SUBDIR)
+
+
+def mopidy_uris_for_file(path, config=None):
+    """The `file://` uris to offer Mopidy for a local file, best first.
+
+    Two views of one volume, and o2m can only verify one of them: the path it
+    can `stat`. So the path THIS process sees comes first — that is evidence —
+    and the rebase onto `[local] media_dir` follows as a guess about another
+    container's namespace. On pi1 the two are the same real directory while
+    `o2m.conf` still says `/app/Music`, so preferring the rebase would hand
+    Mopidy a path that does not exist there; verified by asking Mopidy, which
+    resolves `file:///home/pi/Music/cache/…` and knows nothing of `/app/Music`.
+    A caller adds the first and tries the next only if Mopidy added nothing —
+    the same self-correction `_add_resolved` already does for a substitution.
+    """
+    out, seen = [], set()
+    for candidate in (path, _mopidy_view(path, config)):
+        if not candidate or candidate in seen:
+            continue
+        seen.add(candidate)
+        out.append('file://' + urllib.parse.quote(candidate))
+    return out
+
+
+def _mopidy_view(path, config=None):
+    """`path` rebased from this process's mount onto the one Mopidy carries in
+    `local_uri`, or None when they are the same or the path is elsewhere."""
+    root = media_dir(config)
+    mount = MUSIC_MOUNT.rstrip('/')
+    if not path.startswith(mount + '/') or root.rstrip('/') == mount:
+        return None
+    return root.rstrip('/') + path[len(mount):]
+
+
+def cache_pool() -> str:
+    """The name of the cache pool this instance draws from and writes to."""
+    return (os.environ.get('O2M_CACHE_POOL') or '').strip() or SHARED_POOL
+
+
+# ─── Is anything actually serving this instance's music queue? ───────────────
+# Nothing registers a downloader, and nothing needs to: spotdl announces itself
+# by POLLING. It asks `/api/offline/queue` every SPOTDL_QUEUE_POLL seconds (30 by
+# default), so a music queue that has never been asked for, on a process up long
+# enough for that to mean something, has nobody behind it.
+#
+# Why it is worth answering: a request queued to NOBODY is worse than a refusal.
+# The device reports "being fetched by the server" and re-asks every 60 s for
+# ever. On 2026-10-23 a Raspberry Pi did exactly that with 30 Spotify tracks —
+# spotdl cannot run on its Python 3.9 — and they sat `pending` with `tries=0`
+# while the page promised a download that was never going to start.
+#
+# Held in memory on purpose. It is a fact about what has happened to THIS
+# process, not a shared one — the instances have different downloaders — and
+# CacheMeta would turn every poll into a write to a database five instances
+# share.
+_MUSIC_POLL_GRACE = 600            # 10 min, 20x spotdl's default poll interval
+_queue_polled_at: dict = {}        # 'music' | 'spoken' -> time.monotonic()
+_started_at = time.monotonic()
+
+
+def note_queue_poll(spoken: bool = False) -> None:
+    """A downloader just asked what to fetch, or reported one done — the queue
+    endpoint and queue_done both call it."""
+    _queue_polled_at['spoken' if spoken else 'music'] = time.monotonic()
+
+
+def music_downloader_present() -> bool:
+    """Whether anything is serving this instance's music queue.
+
+    Not knowing counts as YES, and that asymmetry is the point: in the first
+    minutes after a restart nothing has polled yet on any instance, so answering
+    no there would refuse downloads on the instances that work. The pessimistic
+    answer is only given once the process has been up past the grace with the
+    music queue never once asked for — or once a downloader that WAS polling has
+    gone quiet for that long.
+    """
+    last = _queue_polled_at.get('music')
+    ref = last if last is not None else _started_at
+    return (time.monotonic() - ref) < _MUSIC_POLL_GRACE
+
+
+def is_shared_pool() -> bool:
+    """Whether this instance shares its music volume with the other instances.
+
+    True is the answer that keeps every pre-existing behaviour: the shared
+    `Track.local_uri` column, the shared `OfflineRequest` queue, one download
+    serving every numbered instance.
+    """
+    return cache_pool() == SHARED_POOL
+
 # Extension → what the browser is told it is receiving. A wrong type makes
 # <audio> refuse the blob, so an unknown one falls back to a generic stream
 # rather than to a guess.
@@ -51,6 +174,7 @@ _MIME = {
     '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.oga': 'audio/ogg',
     '.opus': 'audio/ogg', '.flac': 'audio/flac', '.wav': 'audio/wav',
     '.wma': 'audio/x-ms-wma', '.aiff': 'audio/aiff', '.m4b': 'audio/mp4',
+    '.webm': 'audio/webm',
 }
 
 
@@ -74,6 +198,14 @@ def is_music_uri(uri: str) -> bool:
 
 def is_spoken_uri(uri: str) -> bool:
     return bool(uri) and uri.startswith('podcast+')
+
+
+def is_youtube_uri(uri: str) -> bool:
+    """A single YouTube VIDEO — not a playlist or a channel, which hold many."""
+    if not uri or not uri.startswith(('yt:', 'youtube:')):
+        return False
+    from o2m_core.webmedia import youtube_video_id
+    return bool(youtube_video_id(uri)) and ':playlist:' not in uri and ':channel:' not in uri
 
 
 # ── Files the server holds ────────────────────────────────────────────────────
@@ -105,7 +237,9 @@ def local_file_for(uri: str, db=None, config=None) -> str | None:
     """
     if not uri:
         return None
-    if uri.startswith('spotify:track:'):
+    if uri.startswith('spotify:track:') or is_spoken_uri(uri) or is_youtube_uri(uri):
+        # An episode or a video too, once the server keeps a copy (spotdl's
+        # spoken queue): same column, same indirection.
         if db is None:
             return None
         try:
@@ -119,6 +253,31 @@ def local_file_for(uri: str, db=None, config=None) -> str | None:
         rel = urllib.parse.unquote(uri[len('local:track:'):])
         return _rebase(os.path.join(media_dir(config), rel.lstrip('/')), config)
     return None
+
+
+def file_present(uri: str, db=None, config=None) -> bool:
+    """Whether the bytes behind `uri` are on THIS instance's disk.
+
+    A `local_uri` says a file was registered; it does not say the file is here.
+    The column is global and the disks are not: several instances share one
+    database, the numbered ones share one music volume and the Raspberry Pi
+    shares neither — so a row written by one instance names a path another
+    cannot open. The cache cleaner leaves dangling rows too: it swallows the
+    error if its unregister call fails, and the instance that prunes a shared
+    tree is not always the one holding the row.
+
+    True when the volume is not mounted here at all, which is the same answer
+    `_resolve_uri` trusts: without the mount we cannot tell a missing file from
+    a missing mount, and reading that as "absent" would make every instance
+    that never added the mount re-queue the whole cache it already holds.
+    """
+    try:
+        if not os.path.isdir(MUSIC_MOUNT):
+            return True                      # no mount: trust the database
+        path = local_file_for(uri, db=db, config=config)
+        return bool(path) and os.path.isfile(path)
+    except Exception:
+        return True
 
 
 # ── Episodes the server can fetch on the device's behalf ──────────────────────
@@ -178,15 +337,39 @@ def describe(uri: str, db=None, config=None) -> dict:
     `ready`       — bytes are servable now, at `/api/audio?uri=…`.
     `pending`     — a music track with no file yet; spotdl has to fetch it first.
     `unavailable` — nothing can make this downloadable (a live radio has no end,
-                    a YouTube uri has no file, an episode dropped from its feed).
+                    an episode dropped from its feed).
+
+    A YouTube video is `ready` without being resolved: resolving costs ~2 s per
+    item and its url expires, so `/api/audio` does it when the bytes are asked
+    for (`webmedia.youtube_audio`). It is spoken content, as the server files it
+    (`_SPOKEN_URI_RE`): it resumes, and a finished one is not downloaded.
+
+    `held` says the SERVER has the file. A spoken item it does not hold is still
+    `ready` — relayed from its source — and is queued for the server to keep, so
+    the next device (and Mopidy) read it from disk instead of the network.
     """
+    if is_spoken_uri(uri) or is_youtube_uri(uri):
+        path = local_file_for(uri, db=db, config=config)
+        if path and os.path.isfile(path):
+            return {'uri': uri, 'kind': 'spoken', 'state': 'ready', 'held': True,
+                    'bytes': os.path.getsize(path), 'mime': mime_for(path)}
+    if is_youtube_uri(uri):
+        return {'uri': uri, 'kind': 'spoken', 'state': 'ready', 'held': False,
+                'bytes': 0, 'mime': 'audio/mp4'}
     kind = 'music' if is_music_uri(uri) else ('spoken' if is_spoken_uri(uri) else 'other')
     if kind == 'music':
         path = local_file_for(uri, db=db, config=config)
         if path and os.path.isfile(path):
-            return {'uri': uri, 'kind': kind, 'state': 'ready',
+            return {'uri': uri, 'kind': kind, 'state': 'ready', 'held': True,
                     'bytes': os.path.getsize(path), 'mime': mime_for(path)}
         if uri.startswith('spotify:track:'):
+            # `pending` is a promise that something will fetch it. Without a
+            # downloader behind this instance there is nothing to wait for, and
+            # saying so is kinder than a queue nobody reads: Spotify cannot be
+            # captured from playback, so the bytes can only come from spotdl.
+            if not music_downloader_present():
+                return {'uri': uri, 'kind': kind, 'state': 'unavailable',
+                        'bytes': 0, 'reason': 'no music downloader on this server'}
             return {'uri': uri, 'kind': kind, 'state': 'pending', 'bytes': 0,
                     'reason': 'no local file yet'}
         # A local: or file: uri whose file is gone is a stale row, not a wait.
@@ -195,8 +378,8 @@ def describe(uri: str, db=None, config=None) -> dict:
     if kind == 'spoken':
         url, size = episode_media_url(uri)
         if url:
-            return {'uri': uri, 'kind': kind, 'state': 'ready', 'bytes': size,
-                    'mime': mime_for(urllib.parse.urlparse(url).path)}
+            return {'uri': uri, 'kind': kind, 'state': 'ready', 'held': False,
+                    'bytes': size, 'mime': mime_for(urllib.parse.urlparse(url).path)}
         return {'uri': uri, 'kind': kind, 'state': 'unavailable', 'bytes': 0,
                 'reason': 'no enclosure in feed'}
     return {'uri': uri, 'kind': kind, 'state': 'unavailable', 'bytes': 0,

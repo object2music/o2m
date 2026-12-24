@@ -1,17 +1,25 @@
+# O2M as a systemd service on a native install (INSTALL-PI.md):
+#   sudo cp o2m/samples/o2m.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now o2m
 [Unit]
- Description=o2m
- After=mopidy.service
+Description=o2m
+After=network-online.target mopidy.service mariadb.service
+Wants=network-online.target
 
 [Service]
- Type=simple
- WorkingDirectory=/home/pi/o2m/
- ExecStartPre=/bin/sleep 1
- ExecStart=/usr/bin/python3 -u main.py -m flask 
- StandardOutput=syslog+console
- StandardError=syslog+console
- Restart=always
- User=root
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/o2m/o2m
+Environment=PYTHONUNBUFFERED=1
+# Playback events come from the Mopidy-O2M extension. Without it: websocket.
+Environment=O2M_EVENT_SOURCE=http
+# Time windows in boxes and the news schedule are read in this time zone
+Environment=TZ=Europe/Paris
+# The music folder as this process sees it (same as media_dir)
+Environment=O2M_MUSIC_MOUNT=/home/pi/Music
+ExecStart=/home/pi/o2m/venv/bin/python main.py
+Restart=always
+RestartSec=5
 
 [Install]
- WantedBy=multi-user.target
-
+WantedBy=multi-user.target

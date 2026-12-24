@@ -42,7 +42,7 @@ def _old_cooldown_factor(uri, last_read_at, now, now_ts, served, read_count, las
             age_days = (now - lr).total_seconds() / 86400.0
             cd_days = T.cooldown_days * stretch
             if 0.0 <= age_days < cd_days:
-                f = min(f, T.cooldown_mult + (1.0 - T.cooldown_mult) * (age_days / cd_days))
+                f = min(f, T.cooldown_mult + (1.0 - T.cooldown_mult) * (age_days / cd_days) ** T.cooldown_curve)
         except Exception:
             pass
     if last_seq and seq_tail:
@@ -51,7 +51,7 @@ def _old_cooldown_factor(uri, last_read_at, now, now_ts, served, read_count, las
             since = len(seq_tail) - bisect.bisect_right(seq_tail, int(last_seq))
             cd_plays = T.cooldown_plays * stretch
             if 0 <= since < cd_plays:
-                f = min(f, T.cooldown_mult + (1.0 - T.cooldown_mult) * (since / cd_plays))
+                f = min(f, T.cooldown_mult + (1.0 - T.cooldown_mult) * (since / cd_plays) ** T.cooldown_curve)
         except Exception:
             pass
     sa = served.get(uri)
@@ -308,6 +308,18 @@ class TestCooldown(unittest.TestCase):
         self.assertAlmostEqual(
             selection.cooldown_factor('u', pool, NOW, NOW_TS, served, tun), tun.served_mult)
 
+    def test_the_curve_keeps_a_favourite_down_mid_window(self):
+        """The case that tightened it: a 21-play favourite back after 4.1 days
+        and 206 other plays. Linear over 3 days / 80 plays it weighed 0.70."""
+        tun = selection.Tunables()
+        pool = self._pool(last_read={'u': NOW - datetime.timedelta(days=4.1)},
+                          read_count={'u': 21}, seq={'u': 794},
+                          seq_tail=list(range(795, 1001)))
+        f = selection.cooldown_factor('u', pool, NOW, NOW_TS, {}, tun)
+        self.assertLess(f, 0.25)
+        linear = selection.Tunables(cooldown_curve=1.0)
+        self.assertLess(f, selection.cooldown_factor('u', pool, NOW, NOW_TS, {}, linear))
+
     def test_no_last_seq_falls_back_to_time_alone(self):
         tun = selection.Tunables()
         pool = self._pool(last_read={'u': NOW - datetime.timedelta(days=30)},
@@ -420,12 +432,119 @@ class TestTunables(unittest.TestCase):
 
     def test_defaults_match_the_engine(self):
         """These are the values the running engine uses; CLAUDE.md documents
-        them and the doubling of both windows was a deliberate change."""
+        them, and each widening of the windows was a deliberate change."""
         tun = selection.Tunables()
-        self.assertEqual(tun.cooldown_days, 3.0)
-        self.assertEqual(tun.cooldown_plays, 80)
-        self.assertEqual(tun.seq_window, 200)
+        self.assertEqual(tun.cooldown_days, 5.0)
+        self.assertEqual(tun.cooldown_plays, 150)
+        self.assertEqual(tun.cooldown_curve, 2.0)
+        self.assertEqual(tun.seq_window, 375)
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestTagProximity(unittest.TestCase):
+    """Tags as a weight: selection.tag_similarity and the TAG_BONUS it feeds."""
+
+    IDF = {'rock': 0.2, 'shoegaze': 3.0, 'dream pop': 2.5, 'jazz': 1.0}
+
+    def test_a_rare_shared_tag_outweighs_a_common_one(self):
+        seed = {'rock', 'shoegaze'}
+        self.assertGreater(selection.tag_similarity(seed, {'shoegaze', 'jazz'}, self.IDF),
+                           selection.tag_similarity(seed, {'rock', 'jazz'}, self.IDF))
+
+    def test_bounds_and_unknowns(self):
+        seed = {'shoegaze', 'dream pop'}
+        self.assertEqual(selection.tag_similarity(seed, seed, self.IDF), 1.0)
+        self.assertEqual(selection.tag_similarity(seed, {'jazz'}, self.IDF), 0.0)
+        self.assertEqual(selection.tag_similarity(seed, None, self.IDF), 0.0)
+        # A tag outside the idf table (noise, single-artist junk) weighs nothing.
+        self.assertEqual(selection.tag_similarity({'myartistname'}, {'myartistname'}, self.IDF), 0.0)
+
+    def test_many_tags_do_not_match_everything(self):
+        seed = {'shoegaze'}
+        broad = set(self.IDF)
+        self.assertLess(selection.tag_similarity(seed, broad, self.IDF),
+                        selection.tag_similarity(seed, {'shoegaze'}, self.IDF))
+
+    def _counts(self, dl, runs=400):
+        uris = [f'u{i}' for i in range(20)]
+        pool = selection.Pool(uris=uris, pop={u: 0.5 for u in uris},
+                              tag_sim={'u0': 1.0, 'u1': 1.0})
+        rng = random.Random(11)
+        hits = 0
+        for _ in range(runs):
+            out = selection.expand_pick(pool, 2, None, None, dl, {}, NOW, NOW_TS,
+                                        selection.Tunables(), rng=rng)
+            hits += sum(1 for u in out if u in ('u0', 'u1'))
+        return hits / (runs * 2)
+
+    def test_close_tags_are_favoured_where_the_pick_exploits(self):
+        # Equal popularity, no mood: at DL0 the two tag-close tracks must come up
+        # clearly more often than their 2/20 fair share.
+        self.assertGreater(self._counts(0), 0.14)
+
+    def test_pure_exploration_ignores_the_bonus(self):
+        # DL10 is all explore — uniform by design, the bonus must not leak in.
+        self.assertAlmostEqual(self._counts(10), 0.10, delta=0.03)
+
+
+class TestLeadMove(unittest.TestCase):
+    Q = [('a', 'podcast'), ('b', 'podcast'), ('c', 'podcast')]
+
+    def test_nothing_unfinished_in_the_queue_moves_nothing(self):
+        self.assertIsNone(selection.lead_move(self.Q, ['z']))
+        self.assertIsNone(selection.lead_move(self.Q, []))
+        self.assertIsNone(selection.lead_move([], ['a']))
+
+    def test_the_best_one_comes_to_the_head(self):
+        self.assertEqual(selection.lead_move(self.Q, ['c', 'b']), (2, 0))
+
+    def test_one_already_leading_stays_even_if_another_ranks_higher(self):
+        self.assertIsNone(selection.lead_move(self.Q, ['c', 'a']))
+
+    def test_an_entry_outside_the_spoken_boxes_is_not_a_candidate(self):
+        q = [(None, 'music'), ('b', 'podcast')]
+        self.assertEqual(selection.lead_move(q, ['b']), (1, 0))
+
+    def test_a_news_item_standing_next_keeps_its_place(self):
+        q = [(None, 'info'), (None, 'music'), ('b', 'podcast')]
+        self.assertEqual(selection.lead_move(q, ['b']), (2, 1))
+        self.assertIsNone(selection.lead_move([(None, 'info'), ('b', 'podcast')], ['b']))
+
+    def test_an_unfinished_bulletin_goes_ahead_of_the_news_item(self):
+        q = [(None, 'info'), ('b', 'info')]
+        self.assertEqual(selection.lead_move(q, ['b']), (1, 0))
+
+
+class TestInterleave(unittest.TestCase):
+    """The Basic view's mix alternates its types (selection.interleave)."""
+
+    def _run(self, counts, seed=1):
+        items = [(f"{c}{i}", c) for c, n in counts.items() for i in range(n)]
+        return selection.interleave(items, rng=random.Random(seed))
+
+    def test_keeps_every_item_once(self):
+        out = self._run({'music': 7, 'podcast': 3, 'info': 2})
+        self.assertEqual(sorted(out), sorted(f"{c}{i}" for c, n in
+                                             {'music': 7, 'podcast': 3, 'info': 2}.items()
+                                             for i in range(n)))
+
+    def test_order_within_a_category_is_kept(self):
+        out = self._run({'music': 10, 'podcast': 4})
+        self.assertEqual([k for k in out if k.startswith('music')],
+                         [f"music{i}" for i in range(10)])
+
+    def test_equal_sizes_alternate(self):
+        for seed in range(20):
+            out = self._run({'music': 10, 'podcast': 10}, seed)
+            cats = [k[0] for k in out]
+            self.assertTrue(all(a != b for a, b in zip(cats, cats[1:])), out)
+
+    def test_no_clump_of_the_rarer_type(self):
+        # 30 music, 10 spoken: never two spoken in a row.
+        for seed in range(20):
+            out = self._run({'music': 30, 'podcast': 10}, seed)
+            cats = [k[0] for k in out]
+            self.assertFalse(any(a == b == 'p' for a, b in zip(cats, cats[1:])), out)

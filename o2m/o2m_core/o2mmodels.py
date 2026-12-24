@@ -1,6 +1,5 @@
-import sys, datetime, json
+import sys, datetime
 from peewee import (
-    UUIDField,
     AutoField,
     CharField,
     IntegerField,
@@ -8,20 +7,36 @@ from peewee import (
     TimestampField,
     FloatField,
     BooleanField,
+    BlobField,
+    CompositeKey,
     Model,
-    OperationalError,
+    InterfaceError,
     MySQLDatabase,
     SQL,
 )
 from playhouse.migrate import migrate, MySQLMigrator, SqliteDatabase, SqliteMigrator
-from playhouse.shortcuts import ReconnectMixin, model_to_dict, dict_to_model
+from playhouse.shortcuts import ReconnectMixin
 
 sys.path.append(".")
 import o2m_core.util as util
+from o2m_core.sqlitedb import O2mSqlite
 
 
 class ReconnectMySQLDatabase(ReconnectMixin, MySQLDatabase):
-    pass
+    """MySQL, with one close-and-retry when the connection turns out to be dead.
+
+    `reconnect_errors` is widened with `InterfaceError` because the mixin's own
+    list — 2006, 2013, 2014, 4031 — does not cover the state it leaves behind
+    when its retry ALSO fails: peewee then keeps a dead connection it believes
+    is open, and every later query raises `InterfaceError(0, '')` for ever.
+    Reproduced on the Pi: after a stalled query, `SELECT 1` raised that, and the
+    same `SELECT 1` succeeded the moment the handle was closed. An empty
+    fragment matches any InterfaceError, which is what we want — it means "this
+    handle is not usable", and the answer to that is always to open a new one.
+    The mixin retries once and then propagates, so this cannot loop.
+    """
+
+    reconnect_errors = ReconnectMixin.reconnect_errors + ((InterfaceError, ''),)
 
 
 """
@@ -32,6 +47,33 @@ TODO
 """
 config_o2m = util.get_config_file("o2m.conf")["o2m"]
 
+
+def _db_timeout(key, default):
+    """A socket timeout for the database connection, in seconds; 0 waits for ever.
+
+    Without one, pymysql reads with no deadline, and that is not a theoretical
+    risk. Measured on the Raspberry Pi (2026-10-23): a response that never
+    arrived left the client blocked in recv() while the server reported that very
+    connection as `Sleep`, having already answered — so o2m never finished
+    starting, and no restart could get past it. `ReconnectMixin`, which exists to
+    recover from exactly a lost connection, could never fire either: a hang
+    raises nothing to recover from. A timeout turns it into
+    `OperationalError(2013, 'Lost connection ... (timed out)')`, and '2013' is in
+    that mixin's own list, so the reconnect-and-retry it was built for happens.
+
+    The default is deliberately generous rather than tight. This value is shared
+    with the instances whose database is a container on the same host, where a
+    batch pass can hold a cursor for a while, and a timeout shorter than a real
+    query would invent a failure where there was none. It is a net under a dead
+    socket, not a deadline on the work.
+    """
+    try:
+        value = int(str(config_o2m[key]).strip()) if key in config_o2m else default
+    except (TypeError, ValueError):
+        value = default
+    return value if value > 0 else None
+
+
 if "db_type" in config_o2m:
     db_type = config_o2m["db_type"]
     if db_type == "mysql":
@@ -41,15 +83,43 @@ if "db_type" in config_o2m:
         db_port = int(config_o2m["db_port"])
         db_name = config_o2m["db_name"]
         db = ReconnectMySQLDatabase(
-            db_name, host=db_host, user=db_username, password=db_password, port=db_port
+            db_name, host=db_host, user=db_username, password=db_password, port=db_port,
+            connect_timeout=_db_timeout("db_connect_timeout", 15),
+            read_timeout=_db_timeout("db_read_timeout", 180),
+            write_timeout=_db_timeout("db_write_timeout", 180),
         )
     elif db_type == "sqlite":
         database_path = config_o2m["db_sqlite_path"]
-        db = SqliteDatabase(database_path)
+        db = O2mSqlite(database_path)
 
 # Si rien n'est spécifié -> base par défaut
 if db == None:
-    db = SqliteDatabase("data.db")
+    db = O2mSqlite("data.db")
+
+
+# Where the database is, for the one question that must be answerable without
+# connecting to it: is it reachable at all. None for sqlite, which is a file.
+DB_ENDPOINT = ((db_host, db_port)
+               if isinstance(db, MySQLDatabase) else None)
+
+# A probe must be BOUNDED, and `connect_timeout` is 15s by default — a net
+# under a dead socket, deliberately generous because it is shared with the
+# instances whose database is a container on the same host. Paying that on a
+# request path, every cadence, is not acceptable, so the probe asks the only
+# question it needs: can this host be reached. A plain socket, no driver, no
+# credentials. If the host answers but MySQL is broken, the first real query
+# says so (`DbState.note_failure`) — which is the better witness anyway.
+PROBE_TIMEOUT = 2.0
+
+
+def probe_reachable(timeout=PROBE_TIMEOUT):
+    """Raise unless the database can be reached. Cheap, bounded, silent."""
+    if DB_ENDPOINT is None:
+        return True                     # a local file: there is no link to lose
+    import socket
+    host, port = DB_ENDPOINT
+    with socket.create_connection((host, int(port)), timeout=timeout):
+        return True
 
 
 """
@@ -144,6 +214,19 @@ class Track(BaseModel):
     # stats_raw.id of this track's last play — a monotonic sequence, so the number of
     # OTHER tracks played since is a rotation depth, which a mere elapsed time is not.
     last_play_seq = IntegerField(null=True)
+    # Radios only: seconds a live stream plays before o2m moves to the next track
+    # (the mirror of PodcastChannel.ad_skip_s, which skips the START of an
+    # episode). A stream has no end of its own; NULL = it plays until stopped.
+    play_limit_s = IntegerField(null=True)
+    # The recording's international code, from the Web API (external_ids.isrc).
+    # Two uris with the same ISRC are the same recording, published twice: that
+    # is what lets duplicates be merged without asking (o2m_core/duplicates.py).
+    # '' = asked, Spotify has none; NULL = never asked.
+    isrc = CharField(null=True)
+    # Radios only: how much louder, in %, the stream plays — the mixer is raised
+    # when it starts and lowered back when it ends (PodcastChannel has the same
+    # setting for the episodes of a channel). NULL = 0.
+    volume_boost_pct = IntegerField(null=True)
 
     def __str__(self):
         return "URI : {} | LAST READ : {} | READ COUNT END : {}| SKIP COUNT : {} | READ POSITION : {} | READ END : {}| OPTION_TYPE : {}".format(
@@ -357,6 +440,89 @@ class OfflineRequest(BaseModel):
     note = TextField(null=True)                        # last failure, for diagnosis
 
 
+class OfflineClaim(BaseModel):
+    """What one cache POOL wants — `OfflineRequest` for an instance that does
+    not share the music volume.
+
+    `OfflineRequest.uri` is the primary key, so the installation holds exactly
+    one queue row per track, and over several disks that is wrong in both
+    directions (measured 2026-10-23). The server already wanting a track means
+    a Raspberry Pi cannot ask for it at all, the key colliding. And when the Pi
+    asks first, the SERVER's spotdl drains the row — it polls its own API, which
+    reads every `pending` row — so the file lands on the server's disk and the
+    Pi is left with `state=done` pointing at a path it cannot open.
+
+    Changing that key is not available: o2m_0 runs an older image against this
+    same database and migrations here are additive only. Hence a second table
+    keyed `(pool, uri)`. An older image cannot see it, which is precisely the
+    property wanted — it keeps polling `OfflineRequest` and keeps serving the
+    shared pool, while an instance with its own disk keeps its queue to itself.
+
+    See `offline.cache_pool`: the default pool is `shared`, and for it nothing
+    here is used at all.
+    """
+    pool = CharField()                                 # offline.cache_pool()
+    uri = CharField()
+    requested_at = TimestampField(null=True, utc=True)
+    state = CharField(default='pending', index=True)   # pending | pending_spoken | done | failed
+    tries = IntegerField(default=0)
+    note = TextField(null=True)
+
+    class Meta:
+        primary_key = CompositeKey('pool', 'uri')
+
+
+class LocalFile(BaseModel):
+    """Where ONE pool holds the bytes behind a uri — `Track.local_uri` per disk.
+
+    `local_uri` is a single column on a row shared by every instance, holding
+    the path as MOPIDY sees it. Two instances with different disks cannot both
+    answer through it: the last writer wins and everyone else reads a path that
+    is not there. Worse than useless, because `_resolve_uri` substitutes that
+    path into the Mopidy tracklist — so a Pi registering its own download there
+    would make the SERVER fail to play a track it would otherwise have streamed.
+
+    `Track.local_uri` stays the answer for the shared pool. It is what spotdl,
+    the cache cleaner, `enforce_cache_cap` and every older image read and write,
+    and the numbered instances sharing /home/o2m/music are right to share it.
+    """
+    pool = CharField()                                 # offline.cache_pool()
+    uri = CharField()
+    path = CharField(index=True)                       # Mopidy-shaped, like Track.local_uri
+    at = TimestampField(null=True, utc=True)
+
+    class Meta:
+        primary_key = CompositeKey('pool', 'uri')
+
+
+class ChannelVideo(BaseModel):
+    """A YouTube video held by a playlist that is not its own channel's uploads.
+    Track.channel_id says whose video it is, and a video sits in any number of
+    playlists besides, so a playlist's settings (Skip intro, Volume boost) reach
+    it through here. Written when the playlist's view is opened."""
+    key = CharField(primary_key=True)                  # sha1(channel + '\n' + uri)
+    channel = CharField()                              # PodcastChannel.id: the line
+    uri = CharField(index=True)
+
+
+class CacheMembership(BaseModel):
+    """One item served by one box, from one source — what the offline cache's
+    box views are written from (o2m_core/cachelayout.py, scenario B).
+
+    A file lives ONCE in the cache (`Library/Artist/Album/…`); which boxes hold
+    it is a graph, not a tree, so it is said by `.m3u8` playlists under
+    `Boxes/`, and this table is what they list. `path` is the playlist's place:
+    the box chain as folders (an included box under the box that included it)
+    and the source last — `Auto music [A]/Chansons [C]/Playlist X`, or the box
+    chain alone when the line names no source. Accumulates: a box holds what it
+    ever served that is still in the cache; the expiry of the FILE is what makes
+    an item leave every view."""
+    key = CharField(primary_key=True)                  # sha1(uri + '\n' + path)
+    uri = CharField(index=True)
+    path = TextField()
+    served_at = TimestampField(null=True, utc=True)
+
+
 class CacheMeta(BaseModel):
     """Key/value store for cache health metrics and schema versioning.
     Reserved key: 'schema_version' (value_int = current schema version).
@@ -395,7 +561,7 @@ class PodcastChannel(BaseModel):
     about its show — hence Track.channel_id.
     """
     id         = CharField(primary_key=True)        # feed url (rss) or RF show id
-    kind       = CharField(null=True, index=True)   # 'rss' | 'rf'
+    kind       = CharField(null=True, index=True)   # 'rss' | 'rf' | 'yt' (a YouTube channel's uploads)
     title      = TextField(null=True)
     title_norm = CharField(null=True, index=True)
     url        = TextField(null=True)               # feed url, or the RF show page
@@ -407,6 +573,24 @@ class PodcastChannel(BaseModel):
     station    = CharField(null=True)
     image_url  = TextField(null=True)
     cached_at  = TimestampField(null=True, utc=True)
+    # Seconds of pre-roll to skip on a fresh start of one of its episodes. Set by
+    # hand per channel (the channel view): no feed marks its ads, and a per-HOST
+    # rule was wrong both ways — not every Radio France show carries one. NULL = 0.
+    ad_skip_s  = IntegerField(null=True)
+    # How much louder, in %, its episodes play: the mixer is raised on their start
+    # and lowered back on their end. Replaces a hard-coded +50% for three podcast
+    # hosts, seeded from it by migration v33. NULL = 0.
+    volume_boost_pct = IntegerField(null=True)
+    # Which channels the BOXES name, kept by DatabaseHandler.sync_box_channels
+    # from the box lines (v34) — an index of the boxes, never edited by hand:
+    # the box line is what plays. `box_line` is that line ('podcast+<feed>',
+    # 'rf:show:<page>', 'yt:playlist:UU…'), `label` the '#Label' above it,
+    # `spoken_type` 'info' when a news box names it (else 'podcast'), `in_boxes`
+    # the uids of the boxes naming it — NULL when none does any more.
+    box_line    = TextField(null=True)
+    label       = TextField(null=True)
+    spoken_type = CharField(null=True)
+    in_boxes    = TextField(null=True)
 
 
 class EpisodeTaxonomy(BaseModel):
@@ -420,6 +604,45 @@ class EpisodeTaxonomy(BaseModel):
     class Meta:
         primary_key = False
         indexes = ((('track_uri', 'taxonomy_id'), True),)
+
+
+class MediumBlobField(BlobField):
+    """BLOB in MySQL stops at 64 KB, under a phone picture even downscaled.
+    MEDIUMBLOB holds 16 MB; SQLite takes the type name as it is."""
+    field_type = 'MEDIUMBLOB'
+
+
+class BoxImage(BaseModel):
+    """A picture uploaded for a box, addressed by the sha1 of its bytes — see
+    o2m_core/boximage.py. Kept out of `box` so listing the boxes never drags
+    the pictures along; a box points at one through its `image_url`."""
+    sha1       = CharField(primary_key=True, max_length=40)
+    mime       = CharField(max_length=32)
+    data       = MediumBlobField()
+    size       = IntegerField(default=0)
+    created_at = TimestampField(null=True, utc=True)
+
+
+class TrackAlias(BaseModel):
+    """Two uris for one recording, merged by hand (the /duplicates page; see
+    o2m_core/duplicates.py). Spotify serves the same song under several uris — an
+    album and a compilation, a remaster, a regional release — and each kept its
+    own counters, so a track played fifty times could read "last played two
+    weeks ago" under the uri on screen. `uri` is the merged-away version, read
+    from then on as `canonical` (O2mToMopidy.get_spotify_uri); `snapshot` keeps
+    its counters as they were, so a wrong merge can be undone."""
+    uri       = CharField(primary_key=True)
+    canonical = CharField(index=True)
+    merged_at = TimestampField(null=True, utc=True)
+    snapshot  = TextField(null=True)
+
+
+class DuplicateDismissed(BaseModel):
+    """A group of uris the duplicates finder proposed and was told are NOT one
+    recording (a live take, a re-recording of the same length). Keyed by the
+    sorted uris, so a new version joining the group proposes it again."""
+    key          = CharField(primary_key=True)
+    dismissed_at = TimestampField(null=True, utc=True)
 
 
 # ─── Database versioning ───────────────────────────────────────────────────────
@@ -613,6 +836,159 @@ def _migration_v25(migrator):
         print(f"[DB] v25 disliked default: {e}")
 
 
+def _migration_v26(migrator):
+    """Relax `username` to NULL DEFAULT NULL on track and stats_raw, where a
+    legacy schema made it NOT NULL with no default.
+
+    The model has always declared it `null=True`, and a database created by
+    create_tables has it nullable. The shared o2m_0/o2m_1 database does not:
+    `track` IS the 2023 `stats` table, renamed by migrate_cache.sql, and kept
+    its `varchar(255) NOT NULL`. Under STRICT_TRANS_TABLES every INSERT that
+    omits the column is rejected — and every metadata upsert
+    (`Track.insert(...).on_conflict(...)`, used by save_track_metadata,
+    upsert_episodes, the like/dislike and mood writes) omits it, even when the
+    row exists, because MySQL checks the INSERT half first. A stale-cached track
+    therefore could not have its play recorded, and a box removed while it was
+    playing failed halfway.
+
+    Relaxing a constraint is additive in the sense that matters: an older image
+    reads and writes the column exactly as before. The type is kept; only
+    columns that are actually NOT NULL are touched, so this is a no-op on a
+    database created by the current code. SQLite is skipped (no MODIFY, and its
+    tables come from create_tables)."""
+    if isinstance(db, SqliteDatabase):
+        return
+    for table in ('track', 'stats_raw'):
+        try:
+            row = db.execute_sql(
+                "SELECT column_type, is_nullable FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = %s AND column_name = 'username'",
+                (table,)).fetchone()
+            if row and row[1] == 'NO':
+                db.execute_sql(f"ALTER TABLE `{table}` MODIFY `username` {row[0]} NULL DEFAULT NULL")
+                print(f"[DB] v26 {table}.username relaxed to NULL ({row[0]})")
+        except Exception as e:
+            print(f"[DB] v26 {table}.username: {e}")
+
+
+def _migration_v27(migrator):
+    """Make `stats_raw.Id` the auto-increment primary key where a legacy schema
+    left it a bare `int NOT NULL`.
+
+    The model maps it as an AutoField and every database create_tables built has
+    it so. A database seeded from samples/mysql/dump.sql does not (o2m_5, found
+    2026-09-23): the dump creates the column with no AUTO_INCREMENT and no key,
+    so under STRICT_TRANS_TABLES every `Stats_Raw.create` is rejected ("Field
+    'Id' doesn't have a default value"). That is not only lost stats — logging
+    is the first thing a box activation does, so the exception aborted the fill
+    and nothing could be played at all.
+
+    Rows written before strict mode all carry Id 0; turning the column into an
+    AUTO_INCREMENT renumbers them 1..n (verified on a copy). A no-op where the
+    column already auto-increments, which is the shared o2m_0/o2m_1 database and
+    every fresh instance. SQLite is skipped (its tables come from create_tables)."""
+    if isinstance(db, SqliteDatabase):
+        return
+    try:
+        row = db.execute_sql(
+            "SELECT column_type, extra, column_key FROM information_schema.columns "
+            "WHERE table_schema = DATABASE() AND table_name = 'stats_raw' AND column_name = 'Id'"
+        ).fetchone()
+        if not row or 'auto_increment' in (row[1] or '').lower():
+            return
+        if row[2] == 'PRI':
+            db.execute_sql(f"ALTER TABLE stats_raw MODIFY `Id` {row[0]} NOT NULL AUTO_INCREMENT")
+        else:
+            other_pk = db.execute_sql(
+                "SELECT COUNT(*) FROM information_schema.table_constraints "
+                "WHERE table_schema = DATABASE() AND table_name = 'stats_raw' "
+                "AND constraint_type = 'PRIMARY KEY'").fetchone()[0]
+            if other_pk:
+                print("[DB] v27 stats_raw has a primary key on another column; left alone")
+                return
+            db.execute_sql(f"ALTER TABLE stats_raw MODIFY `Id` {row[0]} NOT NULL AUTO_INCREMENT, "
+                           "ADD PRIMARY KEY (`Id`)")
+        print("[DB] v27 stats_raw.Id is now the auto-increment primary key")
+    except Exception as e:
+        print(f"[DB] v27 stats_raw.Id: {e}")
+
+
+def _migration_v28(migrator):
+    db.create_tables([BoxImage], safe=True)
+
+
+def _migration_v35(migrator):
+    # 'radio' becomes a box option_type, set by hand: the Basic view's Radio
+    # actuator reads it instead of guessing from stream-looking lines. The boxes
+    # that ARE radios get it here, so the actuator does not come up empty:
+    # typed library (or untyped), no auto:/box:/meta_ line, and every source
+    # line a stream. A box mixing a stream with other content ("P Vava") keeps
+    # its type. Older code reads 'radio' as before: not podcast/info, streams.
+    import re
+    import o2m_core.boxdirectives as bdir
+    stream = re.compile(r'^(?:https?://\S+\.(?:aac|mp3|m3u8)\b|https?://\S*icecast|tunein:)', re.I)
+    try:
+        for b in Box.select(Box.uid, Box.data, Box.option_type):
+            if (b.option_type or 'library') != 'library':
+                continue
+            lines = [p.strip() for _, p in bdir.iter_lines(b.data or '')
+                     if p and p.strip() and not p.strip().startswith('#')
+                     and not bdir.is_directive(p.strip())]
+            if lines and all(stream.search(l) for l in lines):
+                Box.update(option_type='radio').where(Box.uid == b.uid).execute()
+                print(f"migration v35: box {b.uid} typed radio")
+    except Exception as e:
+        print(f"migration v35: {e}")
+
+
+# The hosts the old hard-coded boost (+50% on start, x0.67 on end) applied to.
+_LEGACY_BOOST_HOSTS = ('radiofrance-podcast.net', 'podcasts.nova.fr',
+                       '9851446c-d9b9-47a2-99a9-26d0a4968cc3')
+
+
+def _migration_v34(migrator):
+    # The channels the boxes name, as columns of the channel table (see the
+    # model). All nullable: an older image's INSERT omits them.
+    _add_column_safe(migrator, 'podcastchannel', 'box_line', TextField(null=True))
+    _add_column_safe(migrator, 'podcastchannel', 'label', TextField(null=True))
+    _add_column_safe(migrator, 'podcastchannel', 'spoken_type', CharField(null=True))
+    _add_column_safe(migrator, 'podcastchannel', 'in_boxes', TextField(null=True))
+
+
+def _migration_v33(migrator):
+    # Nullable, so no SQL DEFAULT is needed: an older image's INSERT omits it.
+    _add_column_safe(migrator, 'track', 'volume_boost_pct', IntegerField(null=True))
+    _add_column_safe(migrator, 'podcastchannel', 'volume_boost_pct', IntegerField(null=True))
+    # The channels the old per-host rule boosted keep their +50%, now as a setting.
+    cond = None
+    for h in _LEGACY_BOOST_HOSTS:
+        c = (PodcastChannel.feed_url.contains(h) | PodcastChannel.id.contains(h))
+        cond = c if cond is None else (cond | c)
+    try:
+        PodcastChannel.update(volume_boost_pct=50).where(
+            cond & PodcastChannel.volume_boost_pct.is_null()).execute()
+    except Exception as e:
+        print(f"migration v33 seed: {e}")
+
+
+def _migration_v32(migrator):
+    _add_column_safe(migrator, 'track', 'isrc', CharField(null=True))
+
+
+def _migration_v31(migrator):
+    db.create_tables([TrackAlias, DuplicateDismissed], safe=True)
+
+
+def _migration_v30(migrator):
+    # Nullable, so no SQL DEFAULT is needed: an older image's INSERT omits it.
+    _add_column_safe(migrator, 'track', 'play_limit_s', IntegerField(null=True))
+
+
+def _migration_v29(migrator):
+    # Nullable, so no SQL DEFAULT is needed: an older image's INSERT omits it.
+    _add_column_safe(migrator, 'podcastchannel', 'ad_skip_s', IntegerField(null=True))
+
+
 def _migration_v23(migrator):
     db.create_tables([OfflineRequest], safe=True)
 
@@ -659,7 +1035,32 @@ def _migration_v14(migrator):
     _add_column_safe(migrator, 'playlist', 'in_library', BooleanField(null=True, default=True))
 
 
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 38
+
+def _migration_v36(migrator):
+    """Per-pool offline queue and file registry — see OfflineClaim / LocalFile.
+
+    Purely additive, and deliberately so: two NEW tables rather than a column or
+    a new primary key, because o2m_0 runs an older image against this database.
+    That image cannot see these tables, so it keeps serving the shared pool
+    exactly as before, and an instance with its own disk stops being drained by
+    it. Nothing is migrated INTO them: the shared pool keeps using
+    `OfflineRequest` and `Track.local_uri`, which is what every existing row is.
+    """
+    db.create_tables([OfflineClaim, LocalFile], safe=True)
+
+
+def _migration_v37(migrator):
+    """The offline cache's box views — see CacheMembership. A new table: an
+    older image cannot see it and loses nothing."""
+    db.create_tables([CacheMembership], safe=True)
+
+
+def _migration_v38(migrator):
+    """YouTube playlists carrying settings — see ChannelVideo. A new table: an
+    older image never reads it."""
+    db.create_tables([ChannelVideo], safe=True)
+
 
 _MIGRATIONS = [
     (1, "cache_tables_and_columns", _migration_v1),
@@ -687,6 +1088,19 @@ _MIGRATIONS = [
     (23, "offline_request_table", _migration_v23),
     (24, "track_disliked_columns", _migration_v24),
     (25, "track_disliked_sql_default", _migration_v25),
+    (26, "username_nullable", _migration_v26),
+    (27, "stats_raw_id_auto_increment", _migration_v27),
+    (28, "box_image_table", _migration_v28),
+    (29, "podcastchannel_ad_skip_column", _migration_v29),
+    (30, "track_play_limit_column", _migration_v30),
+    (31, "track_alias_and_dismissed_duplicates", _migration_v31),
+    (32, "track_isrc_column", _migration_v32),
+    (33, "volume_boost_columns", _migration_v33),
+    (34, "podcastchannel_box_index", _migration_v34),
+    (35, "box_type_radio", _migration_v35),
+    (36, "offline_pool_tables", _migration_v36),
+    (37, "cache_membership_table", _migration_v37),
+    (38, "channel_video_table", _migration_v38),
 ]
 
 
@@ -707,5 +1121,38 @@ def setup_database():
             _set_schema_version(version)
             print(f"[DB] schema version is now v{version}")
 
+    if current == 0 and isinstance(db, SqliteDatabase):
+        # A new file has no history to read the last plays back from, and the
+        # statement that does it is MySQL's.
+        CacheMeta.insert(key='backfill_last_play_seq', value_int=1).on_conflict_ignore().execute()
+
     if current >= SCHEMA_VERSION:
         print(f"[DB] schema up to date (v{SCHEMA_VERSION})")
+    _track_name_utf8mb4()
+
+
+def _track_name_utf8mb4():
+    """Give `track.name` the charset of every other name. The shared database's table
+    is the 2023 one, latin1: a "ō" was refused, which emptied the box being filled.
+
+    Asked of the column at each start rather than numbered: it says by itself whether
+    it is done, and a fresh database has nothing to do. An older image reads the same
+    strings. The table is copied (seconds), so a busy one is left for the next start
+    rather than queueing every query behind the wait."""
+    if not isinstance(db, MySQLDatabase):
+        return
+    row = db.execute_sql(
+        "SELECT character_set_name FROM information_schema.columns WHERE table_schema = "
+        "DATABASE() AND table_name = 'track' AND column_name = 'name'").fetchone()
+    if not row or row[0] == 'utf8mb4':
+        return
+    wait = db.execute_sql("SELECT @@SESSION.lock_wait_timeout").fetchone()[0]
+    db.execute_sql("SET SESSION lock_wait_timeout = 10")
+    try:
+        db.execute_sql("ALTER TABLE track MODIFY name TEXT "
+                       "CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL")
+        print("[DB] track.name is now utf8mb4")
+    except Exception as e:
+        print(f"[DB] track.name left as it is, next start: {e}")
+    finally:
+        db.execute_sql(f"SET SESSION lock_wait_timeout = {int(wait)}")

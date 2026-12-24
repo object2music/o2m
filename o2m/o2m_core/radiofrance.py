@@ -29,6 +29,8 @@ never reads the config. Network/API failures degrade to None/[]: Radio France
 being down must never break search or a box fill.
 """
 
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import datetime
 import re
@@ -372,6 +374,47 @@ def episodes_of_show(api_key, show_url, first=20):
     return _cached(f'rfep:{target}:{first}', fetch, _TTL_EPISODES) or []
 
 
+def show_pages(feed_xml):
+    """The show pages a feed's items link to, the most frequent first. A show that
+    changed name keeps its feed, so one feed can answer for several."""
+    links = re.findall(r'<link>\s*(https://www\.radiofrance\.fr/[^<\s]+)', feed_xml)
+    shows = Counter(u.rsplit('/', 1)[0] for u in links if u.count('/') >= 6)
+    return [u for u, _ in shows.most_common()]
+
+
+_episode_pages = {}          # episode key -> page url: a page does not move
+
+
+def episode_pages(api_key, keys_by_feed):
+    """`{key: page url}` for episodes their rolling feed no longer lists.
+
+    A Radio France feed keeps about a month; the API keeps the page for as long as
+    the show's last MAX_PAGE diffusions reach. It answers such a request in 20 s or
+    more, hence the longer timeout and the feeds side by side."""
+    def one(feed, keys):
+        try:
+            xml = requests.get(feed, headers={'User-Agent': USER_AGENT}, timeout=15).text
+        except Exception as e:
+            log.error(f'episode_pages({feed}): {e}')
+            return
+        for show in show_pages(xml)[:2]:
+            if keys <= _episode_pages.keys():
+                return
+            data = _gql(api_key, _Q_EPISODES, {'url': show, 'first': MAX_PAGE}, timeout=40)
+            for e in _edges(data, 'diffusionsOfShowByUrl'):
+                url = ((e or {}).get('node') or {}).get('url') or ''
+                if episode_key(url) in keys:
+                    _episode_pages[episode_key(url)] = url
+
+    wanted = {f: set(k) - _episode_pages.keys() for f, k in keys_by_feed.items()}
+    wanted = {f: k for f, k in wanted.items() if k}
+    if api_key and wanted:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda fk: one(*fk), wanted.items()))
+    every = set().union(*keys_by_feed.values()) if keys_by_feed else set()
+    return {k: _episode_pages[k] for k in every if k in _episode_pages}
+
+
 def list_taxonomies(api_key, kinds=('THEME',), first=MAX_PAGE, after=None):
     """One page of themes/tags → (rows, last_cursor)."""
     first = max(1, min(int(first or MAX_PAGE), MAX_PAGE))
@@ -420,3 +463,47 @@ def diffusions(api_key, station, themes=None, tags=None, subthemes=None,
     key = (f"rfdiff:{station}:{','.join(themes)}:{','.join(subthemes)}:"
            f"{','.join(subsubthemes)}:{','.join(tags)}:{days}:{first}")
     return _cached(key, fetch, _TTL_EPISODES, cache_empty=True) or []
+
+
+# ─── Live: what a station is airing now ───────────────────────────────────────
+
+_LIVE_QUERY = '''query($station: StationsEnum!) {
+  live(station: $station) {
+    show { start end ... on DiffusionStep { diffusion { title url show { title } } } }
+    song { start end ... on TrackStep { track { title mainArtists albumTitle } } }
+  }
+}'''
+_TTL_LIVE = 15     # the radio watcher and every open page poll; one ask serves them all
+
+
+def live_now(api_key, station):
+    """What `station` (a StationsEnum name: FRANCEINTER, FIP_ROCK…) airs now, in
+    the shape of the livemeta reading — {title, artist, album, kind, key, visual,
+    source} — or None. The song when one is on air, else the show: `title` is the
+    episode, `album` the programme. Used when livemeta has nothing covering now:
+    its feed can freeze for hours (France Inter on 2026-10-18 still listed the
+    night's 02:00 step at 09:00) while this endpoint answers the right show."""
+    def fetch():
+        data = _gql(api_key, _LIVE_QUERY, {'station': station})
+        live = (data or {}).get('live')
+        if not live:
+            return None
+        now = time.time()
+        song = live.get('song') or {}
+        track = song.get('track') or {}
+        if track.get('title') and (song.get('end') or now) >= now - 30:
+            artist = ', '.join(a for a in (track.get('mainArtists') or []) if a)
+            return {'title': track['title'].strip(), 'artist': artist,
+                    'album': (track.get('albumTitle') or '').strip(), 'kind': 'song',
+                    'key': f"{song.get('start')}-{track['title']}", 'visual': '',
+                    'source': 'radiofrance'}
+        show = live.get('show') or {}
+        diff = show.get('diffusion') or {}
+        prog = ((diff.get('show') or {}).get('title') or '').strip()
+        title = (diff.get('title') or '').strip() or prog
+        if not title:
+            return None
+        return {'title': title, 'artist': '', 'album': prog if prog != title else '',
+                'kind': 'show', 'key': diff.get('url') or f"{show.get('start')}-{title}",
+                'visual': '', 'source': 'radiofrance'}
+    return _cached(('live', station), fetch, _TTL_LIVE)

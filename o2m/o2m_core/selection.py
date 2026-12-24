@@ -31,9 +31,10 @@ class Tunables:
     """
 
     cooldown_mult: float = 0.05       # weight at age 0 (just played), ramps back to 1
-    cooldown_days: float = 3.0        # elapsed-time window, in days
+    cooldown_days: float = 5.0        # elapsed-time window, in days
     cooldown_rc_ref: int = 20         # read_count giving the maximum window stretch (~2x)
-    cooldown_plays: int = 80          # rotation-depth window, in OTHER music plays
+    cooldown_plays: int = 150         # rotation-depth window, in OTHER music plays
+    cooldown_curve: float = 2.0       # ramp exponent: 1 = linear, 2 = stays low, frees late
     exploit_sharpness: float = 1.3    # hybrid exploit exponent (affinity ** this)
     served_cooldown_min: float = 30.0 # minutes a just-served track stays demoted
     served_mult: float = 0.1          # multiplier applied inside that window
@@ -68,6 +69,19 @@ class Pool:
     read_count: dict = field(default_factory=dict)  # uri -> lifetime play count
     seq: dict = field(default_factory=dict)         # uri -> stats_raw id of last play
     seq_tail: list = field(default_factory=list)    # recent music-play ids, ascending
+    tag_sim: dict = field(default_factory=dict)     # uri -> tag similarity to a seed, [0,1]
+
+
+def _ramp(x, tun):
+    """Weight at fraction x in [0,1) of a cooldown window.
+
+    A curve, not a straight line. Linear, a heavy-rotation favourite was back at
+    0.70 of its weight two thirds into its window, while popularity**2 at low DL
+    already gives it a 1.5x edge over an ordinary track — so the brake lost and
+    "Dans un Camion" came back every four days (Oct 2026, ~35 complete music
+    plays a day). Squared, it sits at 0.21 at that point and frees itself late.
+    """
+    return tun.cooldown_mult + (1.0 - tun.cooldown_mult) * (x ** tun.cooldown_curve)
 
 
 def cooldown_factor(uri, pool, now, now_ts, served, tun):
@@ -75,7 +89,7 @@ def cooldown_factor(uri, pool, now, now_ts, served, tun):
 
     TWO clocks measure "recently", and the stricter one wins:
 
-    - ELAPSED TIME, graduated over cooldown_days, stretched up to ~2x for
+    - ELAPSED TIME, eased back (see _ramp) over cooldown_days, stretched up to ~2x for
       heavy-rotation tracks (read_count -> cooldown_rc_ref).
     - ROTATION DEPTH: how much OTHER music has played since, over cooldown_plays,
       stretched the same way.
@@ -110,7 +124,7 @@ def cooldown_factor(uri, pool, now, now_ts, served, tun):
             age_days = (now - lr).total_seconds() / 86400.0
             cd_days = tun.cooldown_days * stretch
             if 0.0 <= age_days < cd_days:
-                f = min(f, tun.cooldown_mult + (1.0 - tun.cooldown_mult) * (age_days / cd_days))
+                f = min(f, _ramp(age_days / cd_days, tun))
         except Exception:
             pass
 
@@ -121,7 +135,7 @@ def cooldown_factor(uri, pool, now, now_ts, served, tun):
             since = len(pool.seq_tail) - bisect.bisect_right(pool.seq_tail, int(last_seq))
             cd_plays = tun.cooldown_plays * stretch
             if 0 <= since < cd_plays:
-                f = min(f, tun.cooldown_mult + (1.0 - tun.cooldown_mult) * (since / cd_plays))
+                f = min(f, _ramp(since / cd_plays, tun))
         except Exception:
             pass
 
@@ -205,7 +219,30 @@ def mood_pick(pool, n, energy, valence, radius, discover_level, served, now, now
 
 
 MOOD_BONUS = 0.15   # soft, features-only mood bonus in _expand_pick; unknown = neutral
+# Tag proximity to the track a recommendation follows. Heavier than the mood on
+# purpose: the tags come from Last.fm's human tagging of the artist and cover 97%
+# of artists, while energy/valence are inferred from those same tags plus a
+# fallback, and read as noisier in practice. Only set when there is a seed
+# (end-of-track and replacement recommendations) — elsewhere tag_sim is empty.
+TAG_BONUS = 0.25
 BAND_SIGMA = 0.15   # popularity-band spread of the 'band' variant
+
+
+def tag_similarity(seed_tags, cand_tags, idf):
+    """Weighted Jaccard between two tag sets, each tag weighted by its rarity.
+
+    Sharing 'shoegaze' says far more than sharing 'rock', so each tag counts for
+    its idf (log of artists / artists carrying it). Jaccard rather than coverage
+    of the seed: an artist tagged with forty things would otherwise match
+    everything. Tags absent from `idf` (noise, single-artist junk) weigh nothing.
+    Returns a value in [0,1]; 0 when either side has no weighted tag."""
+    w = lambda ts: {t: idf[t] for t in ts if idf.get(t, 0) > 0}
+    a, b = w(seed_tags or ()), w(cand_tags or ())
+    if not a or not b:
+        return 0.0
+    inter = sum(a[t] for t in a.keys() & b.keys())
+    union = sum(a.values()) + sum(v for t, v in b.items() if t not in a)
+    return inter / union if union > 0 else 0.0
 
 
 def expand_pick(pool, n, energy, valence, discover_level, served, now, now_ts,
@@ -226,6 +263,8 @@ def expand_pick(pool, n, energy, valence, discover_level, served, now, now_ts,
       - 'band'   (P2): one sample weighted by a Gaussian around a target
                    popularity P*(DL) (~p90 at DL0 -> ~p10 at DL10).
 
+    Tag proximity to a seed (pool.tag_sim, recommendations only) adds a bonus
+    heavier than the mood's; both only in the exploit share of 'hybrid'.
     Mood adds a small bonus only when features exist (unknown = neutral), and
     recently-played tracks are down-weighted by the cooldown. Excluding
     hidden/trash is the caller's job, when building the pool: a directly-tapped
@@ -250,8 +289,11 @@ def expand_pick(pool, n, energy, valence, discover_level, served, now, now_ts,
     def cd(u):
         return cooldown_factor(u, pool, now, now_ts, served, tun)
 
-    def aff(u):  # affinity = popularity + soft, distance-graded mood bonus
-        return pool.pop.get(u, 0.5) + MOOD_BONUS * mood_g(u)
+    def tag_g(u):  # tag proximity to the seed in [0,1]; 0 when unknown or no seed
+        return pool.tag_sim.get(u, 0.0)
+
+    def aff(u):  # affinity = popularity + soft mood bonus + tag-proximity bonus
+        return pool.pop.get(u, 0.5) + MOOD_BONUS * mood_g(u) + TAG_BONUS * tag_g(u)
 
     if mode == 'temp':
         k = (5 - discover_level) / 2.5  # +2 (favour top) .. 0 (uniform) .. -2 (favour obscure)
@@ -263,7 +305,7 @@ def expand_pick(pool, n, energy, valence, discover_level, served, now, now_ts,
         p90 = vals[int(0.90 * (len(vals) - 1))]
         target = p90 - (p90 - p10) * (discover_level / 10.0)  # DL0->top, DL10->bottom
         weights = {u: math.exp(-((pool.pop.get(u, 0.5) - target) ** 2) / (2 * BAND_SIGMA * BAND_SIGMA))
-                      * (1.0 + MOOD_BONUS * mood_g(u)) * cd(u) for u in uris}
+                      * (1.0 + MOOD_BONUS * mood_g(u) + TAG_BONUS * tag_g(u)) * cd(u) for u in uris}
         sel = sample_by_weight(uris, weights, m, rng=rng)
     else:  # 'hybrid' (P0): stochastic exploit + uniform explore
         n_explore = int(round(m * discover_level / 10.0))
@@ -285,3 +327,44 @@ def expand_pick(pool, n, energy, valence, discover_level, served, now, now_ts,
         except Exception:
             pass
     return [u for u in uris if u in sel_set]  # source order preserved
+
+
+def interleave(items, rng=None):
+    """Order `items` — (key, category) pairs — so the categories alternate.
+
+    Each category's items are spread evenly over the whole sequence: the i-th of
+    n sits at (i + phase) / n, the phase drawn once per category, so two
+    categories of equal size alternate one for one and a small one is dotted
+    through a large one instead of clumping. Within a category the given order
+    is kept (it is the fill's own: the smart shuffle's, a feed's). Returns the
+    keys."""
+    rng = rng or random
+    groups = {}
+    for key, cat in items:
+        groups.setdefault(cat, []).append(key)
+    keyed = []
+    for keys in groups.values():
+        n, phase = len(keys), rng.random()
+        for i, key in enumerate(keys):
+            keyed.append(((i + phase) / n, rng.random(), key))
+    keyed.sort(key=lambda x: (x[0], x[1]))
+    return [k for _, _, k in keyed]
+
+
+def lead_move(entries, unfinished):
+    """Bring one unfinished item to the head of a queue, if the queue holds one.
+
+    `entries` are (uri, category) pairs in queue order, starting at the first place
+    after the track playing; `unfinished` the uris that qualify, best first. Returns
+    (from, to) indexes, or None when nothing has to move: none is queued, or one
+    already leads. A news item standing next keeps its place, as in the interleave:
+    it was put there on purpose, so the head is then the place after it."""
+    rank = {u: i for i, u in enumerate(unfinished)}
+    queued = [i for i, (uri, _) in enumerate(entries) if uri in rank]
+    if not queued:
+        return None
+    best = min(queued, key=lambda i: rank[entries[i][0]])
+    to = 1 if entries[0][1] == 'info' and entries[best][1] != 'info' else 0
+    if queued[0] <= to:
+        return None
+    return best, to

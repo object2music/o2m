@@ -322,10 +322,6 @@ class TestUri(unittest.TestCase):
         self.assertIsNone(wm._expiry_of('https://example.org/none'))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class TestPublishedDay(unittest.TestCase):
     """The date the details panel shows. Extractors disagree about which field
     they fill, and the three cases below are the three that were measured:
@@ -374,3 +370,84 @@ class TestLegacyPrefix(unittest.TestCase):
         self.assertTrue(wm.as_uri('https://vimeo.com/1').startswith('web:'))
         self.assertEqual(wm.classify('https://www.dailymotion.com/video/xa8g6ck'),
                          'web:https://www.dailymotion.com/video/xa8g6ck')
+
+
+# The head of youtube.com/@ethiqueettac/videos, cut to what states the channel.
+PAGE_CHANNEL = '''<html><head><title>Éthique et tac - YouTube</title>
+<link rel="canonical" href="https://www.youtube.com/channel/UCa7klG2eM9MHpOfOvxMQpGw">
+<meta property="og:title" content="&Eacute;thique et tac">
+<meta itemprop="identifier" content="UCa7klG2eM9MHpOfOvxMQpGw"></head></html>'''
+
+
+class TestYoutubeChannel(unittest.TestCase):
+    """A channel address becomes the playlist of its uploads: Mopidy-YouTube
+    looks `yt:https://www.youtube.com/@x/videos` up to nothing."""
+
+    def setUp(self):
+        wm._cache.clear()
+        self.fetched = []
+        self._fetch = wm._fetch
+        wm._fetch = lambda url, **kw: (self.fetched.append(url) or url, PAGE_CHANNEL)
+
+    def tearDown(self):
+        wm._fetch = self._fetch
+
+    def test_a_handle_is_read_from_its_page(self):
+        r = wm.youtube_channel('https://www.youtube.com/@ethiqueettac/videos')
+        self.assertEqual(r['uri'], 'yt:playlist:UUa7klG2eM9MHpOfOvxMQpGw')
+        self.assertEqual(r['name'], 'Éthique et tac')
+        self.assertEqual(self.fetched, ['https://www.youtube.com/@ethiqueettac'])
+
+    def test_the_yt_prefix_it_was_typed_with_is_accepted(self):
+        r = wm.youtube_channel('yt:https://www.youtube.com/@ethiqueettac/videos')
+        self.assertEqual(r['channel_id'], 'UCa7klG2eM9MHpOfOvxMQpGw')
+
+    def test_a_channel_id_needs_no_fetch(self):
+        r = wm.youtube_channel('https://www.youtube.com/channel/UCa7klG2eM9MHpOfOvxMQpGw/videos')
+        self.assertEqual(r['uri'], 'yt:playlist:UUa7klG2eM9MHpOfOvxMQpGw')
+        self.assertEqual(self.fetched, [])
+
+    def test_a_page_without_a_channel_is_an_error_and_is_not_remembered(self):
+        wm._fetch = lambda url, **kw: (url, '<html></html>')
+        self.assertIn('error', wm.youtube_channel('https://www.youtube.com/@nobody'))
+        self.assertEqual(wm._cache, {})
+
+    def test_a_video_or_a_lookalike_host_is_not_a_channel(self):
+        self.assertIn('error', wm.youtube_channel('https://www.youtube.com/watch?v=dQw4w9WgXcQ'))
+        self.assertIn('error', wm.youtube_channel('https://notyoutube.com/@x'))
+
+
+class YoutubeRefusal(unittest.TestCase):
+    def test_a_bot_check_is_about_the_server(self):
+        msg = "ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot."
+        self.assertEqual(wm.youtube_refusal(msg), 'youtube-blocked')
+
+    def test_an_unavailable_video_is_about_that_video(self):
+        msg = 'ERROR: [youtube] BrLxlcAnJdg: Video unavailable'
+        self.assertEqual(wm.youtube_refusal(msg), 'youtube-gone')
+
+    def test_anything_else_stays_unnamed(self):
+        self.assertEqual(wm.youtube_refusal('timed out'), 'youtube-failed')
+        self.assertEqual(wm.youtube_refusal(None), 'youtube-failed')
+
+
+if __name__ == '__main__':
+    unittest.main()
+
+
+class YoutubeOfflineTest(unittest.TestCase):
+    """A YouTube video is downloadable for a device; a playlist or channel is not.
+    No network: `describe` must not resolve anything at plan time."""
+
+    def test_video_is_ready_without_resolving(self):
+        from o2m_core import offline
+        for u in ('yt:video:dQw4w9WgXcQ', 'youtube:video:dQw4w9WgXcQ'):
+            d = offline.describe(u)
+            self.assertEqual((d['kind'], d['state']), ('spoken', 'ready'), u)
+            self.assertIs(d['held'], False, u)   # relayed, and queued for the server to keep
+
+    def test_containers_are_not_videos(self):
+        from o2m_core import offline
+        for u in ('yt:playlist:UUabcdefghijklmnopqrstuv', 'yt:channel:UCabcdefghijklmnopqrstuv'):
+            self.assertFalse(offline.is_youtube_uri(u), u)
+            self.assertEqual(offline.describe(u)['state'], 'unavailable', u)

@@ -1,0 +1,138 @@
+/* The Settings sheet (settings.js). Loaded after mood.css. */
+
+#settings { padding-top: 0; }
+#settings [hidden] { display: none; }
+#settings .wc-card { --st-soft: color-mix(in srgb, var(--text) 68%, transparent); }
+
+/* ── Head and tabs stay while a section scrolls. They bleed to the sheet's edges:
+      a sticky box only paints itself. ── */
+.st-top {
+  position: sticky; top: 0; z-index: 2; background: var(--sheet-bg, var(--surface));
+  margin: 0 calc(-16px * var(--ui)); padding: calc(14px * var(--ui)) calc(16px * var(--ui)) 0;
+  border-bottom: 1px solid var(--border-strong);
+}
+.st-tabs { display: flex; gap: calc(26px * var(--ui)); margin-top: calc(4px * var(--ui)); }
+.st-tabs button {
+  display: flex; align-items: center; gap: calc(9px * var(--ui)); padding: calc(8px * var(--ui)) 0 calc(11px * var(--ui));
+  background: none; border: 0; border-bottom: calc(4px * var(--ui)) solid transparent; margin-bottom: -1px; cursor: pointer;
+  color: var(--st-soft); font-family: var(--font-head); font-weight: 800; font-size: calc(19px * var(--ui));
+  letter-spacing: var(--head-spacing, -.01em); line-height: 1.1; transition: color .15s, border-color .15s;
+}
+.st-tabs svg { width: calc(18px * var(--ui)); height: calc(18px * var(--ui)); flex: none; }
+.st-tabs button:hover { color: var(--text); }
+.st-tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.st-tabs button.on svg { color: var(--accent); }
+
+.st-top .sheet-head { align-items: baseline; }
+.st-top .sheet-title { flex: none; }
+.st-lead { flex: 1; min-width: 0; color: var(--st-soft); font-size: calc(12px * var(--ui)); line-height: 1.35; }
+.st-top .sheet-close { align-self: flex-start; }
+
+/* ── A block: what it is on the left, its controls on the right ── */
+.st-block {
+  display: grid; grid-template-columns: calc(270px * var(--ui)) minmax(0, 1fr); gap: calc(12px * var(--ui)) calc(36px * var(--ui));
+  padding: calc(24px * var(--ui)) 0; border-top: 1px solid var(--border); text-align: left;
+}
+.st-block:first-child { border-top: 0; }
+.st-h { margin: 0 0 calc(6px * var(--ui)); font-family: var(--font-head); font-weight: 800;
+  font-size: calc(17px * var(--ui)); letter-spacing: -.01em; line-height: 1.2; color: var(--text); }
+.st-h::before { content: var(--eyebrow-mark, ""); color: var(--eyebrow-color, var(--accent)); }
+.st-h4 { margin: calc(18px * var(--ui)) 0 calc(8px * var(--ui)); font-family: var(--font-head); font-weight: 700;
+  font-size: var(--t-body-s); color: var(--text); }
+.st-note { margin: 0; color: var(--st-soft); font-size: var(--t-body-s); line-height: 1.5; }
+.st-scope {
+  display: inline-block; margin-top: calc(9px * var(--ui)); padding: calc(2px * var(--ui)) calc(6px * var(--ui));
+  border: 1px solid var(--border-strong); color: var(--st-soft);
+  font-family: var(--font-mono); font-size: calc(10px * var(--ui)); letter-spacing: .06em; text-transform: uppercase;
+}
+.st-fact { margin: 0; font-size: var(--t-body-s); line-height: 1.55; color: var(--text); white-space: pre-line;
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.st-row { display: flex; flex-wrap: wrap; gap: calc(8px * var(--ui)); margin-top: calc(12px * var(--ui)); }
+.st-row:first-child { margin-top: 0; }
+.st-ctl .wc-btn { margin: 0; }
+.st-ctl .set-store:not(:empty) { margin-top: calc(14px * var(--ui)); }
+
+/* ── Choices that show what they give ── */
+.st-tiles { display: grid; gap: calc(12px * var(--ui)); grid-template-columns: repeat(auto-fill, minmax(calc(120px * var(--ui)), 1fr));
+  max-width: calc(860px * var(--ui)); }
+/* stretch: a button's own align-items is flex-start. */
+.st-tile { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 0; background: none; border: 0; cursor: pointer;
+  font: inherit; color: var(--st-soft); text-align: left;
+  --st-on: var(--accent); }   /* resolved here: a theme's miniature has an accent of its own */
+.st-art {
+  position: relative; display: block; aspect-ratio: 100 / 60; overflow: hidden; background: var(--fill-1) center / cover no-repeat;
+  outline: 1px solid var(--border-strong); outline-offset: -1px; transition: outline-color .15s;
+}
+.st-tile:hover { color: var(--text); }
+.st-tile:hover .st-art { outline-color: var(--text); }
+.st-tile.on { color: var(--text); }
+.st-tile.on .st-art { outline: calc(3px * var(--ui)) solid var(--st-on); outline-offset: calc(-1px * var(--ui)); }
+.st-tag { display: flex; align-items: center; gap: calc(6px * var(--ui)); padding-top: calc(8px * var(--ui));
+  font-size: var(--t-body-s); font-weight: 600; line-height: 1.25; }
+.st-tile.on .st-tag::before { content: ''; width: calc(8px * var(--ui)); height: calc(8px * var(--ui)); flex: none; background: var(--accent); }
+.st-sub { padding-top: calc(3px * var(--ui)); font-size: calc(12px * var(--ui)); line-height: 1.4; color: var(--st-soft); }
+#settings :is(button, .st-add):is(:focus-visible, :focus-within:has(:focus-visible)) { outline: calc(2px * var(--ui)) solid var(--text); outline-offset: calc(3px * var(--ui)); }
+
+/* A theme in miniature: its own tokens, cover and title, progress, four tiles. */
+.st-mini { display: flex; flex-direction: column; justify-content: space-between; padding: 9% 9% 10%; background: var(--bg); }
+.st-mini-top { display: flex; align-items: center; gap: 8%; }
+.st-mini-top .o2m-mark { font-size: calc(24px * var(--ui)); }
+.st-mini-top > span { flex: 1; display: grid; gap: calc(4px * var(--ui)); }
+.st-mini-top b { display: block; height: calc(6px * var(--ui)); width: 90%; background: var(--text); }
+.st-mini-top b + b { height: calc(3px * var(--ui)); width: 55%; background: var(--muted); }
+.st-mini-bar { height: calc(3px * var(--ui)); background: linear-gradient(to right, var(--accent) 62%, var(--border-strong) 62%); }
+.st-mini-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5%; }
+.st-mini-tiles i { height: calc(12px * var(--ui)); background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.st-mini-tiles i:first-child { background: var(--accent); }
+.st-mini--pic { background-image: linear-gradient(rgba(248,247,253,.45), rgba(248,247,253,.45)), var(--basic-bg); }
+
+.st-pics { display: grid; grid-template-columns: repeat(4, 1fr); }
+.st-pics i { background: center / cover no-repeat; }
+.st-px { color: var(--text); }
+.st-px svg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 4%; }
+.st-hot, .st-tile.on .st-px { color: var(--accent); }
+.st-tile.on .st-px :not(.st-hot) > rect { color: inherit; }
+.st-pal { display: flex; flex-direction: column; justify-content: center; gap: calc(3px * var(--ui)); padding: 0 10%; }
+.st-pal .qd-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: calc(3px * var(--ui)); }
+.st-pal i { height: calc(10px * var(--ui)); border-radius: calc(2px * var(--ui)); }
+
+.st-add .st-art { display: flex; align-items: center; justify-content: center; outline-style: dashed; color: var(--text); }
+.st-add .st-art svg { width: calc(22px * var(--ui)); height: calc(22px * var(--ui)); }
+.st-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+/* The mark: ink half, horizon, accent half. */
+.st-discs { grid-template-columns: repeat(auto-fill, minmax(calc(84px * var(--ui)), 1fr)); }
+.st-discs .st-tile { align-items: center; text-align: center; }
+.st-disc { width: calc(52px * var(--ui)); height: calc(52px * var(--ui)); border-radius: 50%; margin: calc(5px * var(--ui)) 0 calc(3px * var(--ui));
+  background: linear-gradient(to bottom, var(--ma) 0 47%, transparent 47% 53%, var(--mb) 53% 100%);
+  outline: calc(3px * var(--ui)) solid transparent; outline-offset: calc(3px * var(--ui)); }
+.st-tile.on .st-disc { outline-color: var(--accent); }
+
+/* ── Room for downloads: the choice, then how much of it is taken ── */
+.st-quota { display: grid; grid-template-columns: repeat(6, 1fr); max-width: calc(560px * var(--ui)); border: 1px solid var(--border-strong); }
+.st-quota button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; padding: calc(9px * var(--ui)) 0 calc(8px * var(--ui));
+  background: none; border: 0; border-left: 1px solid var(--border-strong); cursor: pointer; color: var(--text); }
+.st-quota button:first-child { border-left: 0; }
+.st-quota b { font-family: var(--font-head); font-weight: 800; font-size: calc(18px * var(--ui)); line-height: 1.1; letter-spacing: -.02em; }
+.st-quota span { font-family: var(--font-mono); font-size: calc(10px * var(--ui)); letter-spacing: .06em; }
+.st-quota button:hover { background: var(--fill-2); }
+.st-quota button.on { background: var(--accent); color: var(--on-accent); }
+.st-meter { display: grid; grid-template-columns: repeat(32, 1fr); gap: calc(2px * var(--ui)); max-width: calc(560px * var(--ui)); margin: calc(12px * var(--ui)) 0 calc(6px * var(--ui)); }
+.st-meter i { aspect-ratio: 1; border-radius: 17%; background: var(--fill-3); }
+.st-meter i.on { background: var(--accent); }
+
+@media (max-width: 899px) {
+  .st-block { grid-template-columns: minmax(0, 1fr); padding: calc(20px * var(--ui)) 0; }
+}
+/* Phone: four equal tabs, the glyph over its name; tiles two or three a row. */
+@media (max-width: 699px) {
+  .st-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+  .st-tabs button { flex-direction: column; gap: calc(4px * var(--ui)); padding: calc(6px * var(--ui)) 0 calc(8px * var(--ui));
+    font-family: var(--font); font-weight: 600; font-size: calc(12px * var(--ui)); letter-spacing: 0; }
+  .st-tiles { gap: calc(14px * var(--ui)) calc(10px * var(--ui)); grid-template-columns: repeat(auto-fill, minmax(calc(88px * var(--ui)), 1fr)); }
+  .st-discs { grid-template-columns: repeat(auto-fill, minmax(calc(76px * var(--ui)), 1fr)); }
+  .st-mini-top .o2m-mark { font-size: calc(18px * var(--ui)); }
+  .st-mini-tiles i { height: calc(8px * var(--ui)); }
+  .st-pal i { height: calc(8px * var(--ui)); }
+  .st-meter { grid-template-columns: repeat(16, 1fr); }
+}

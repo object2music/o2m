@@ -1,0 +1,24 @@
+[Unit]
+Description=o2m TV remote: Bluetooth LE only, on its own address
+# bthelper writes the Pi's factory address; this runs after it and before
+# bluetoothd, whose ATT server listens on the address it finds at start.
+After=bthelper@hci0.service sys-subsystem-bluetooth-devices-hci0.device
+# Wants, not Requires: a chip that failed may have no hci0 at all, and the
+# ExecStartPre is what brings it back.
+Wants=sys-subsystem-bluetooth-devices-hci0.device
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=60
+# The address the box was paired with. Change it and the box must pair again.
+Environment=O2M_REMOTE_ADDR=B8:27:EB:A1:02:03
+# A controller whose firmware failed to load at boot is brought back first.
+ExecStartPre=/bin/sh /home/pi/o2m/o2m/samples/tv-remote/o2m-tv-remote-chip.sh
+ExecStart=/usr/bin/btmgmt power off
+ExecStart=/usr/bin/btmgmt bredr off
+ExecStart=/usr/bin/btmgmt public-addr ${O2M_REMOTE_ADDR}
+
+[Install]
+WantedBy=bluetooth.service

@@ -206,6 +206,74 @@ def _youtube_uri(url):
         return ''
 
 
+# A channel address in each of the four spellings YouTube hands out. Only
+# /channel/ carries the id; the other three are names that the page resolves.
+_YT_CHANNEL_RE = re.compile(
+    r'youtube\.com/(?:channel/(UC[\w-]{22})|(@[^/?#\s]+|c/[^/?#\s]+|user/[^/?#\s]+))')
+_YT_CHANNEL_ID_RE = re.compile(
+    r'<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})"'
+    r'|<meta itemprop="identifier" content="(UC[\w-]{22})"'
+    r'|"externalId":"(UC[\w-]{22})"')
+# Consent already answered ("reject all"), as yt_dlp sends it. Without it a
+# request from the EU is redirected to consent.youtube.com, a page that names
+# no channel — measured from the o2m container, while curl got through.
+_YT_CONSENT = {'SOCS': 'CAI'}
+_OG_TITLE_RE = re.compile(r'<meta property="og:title" content="([^"]*)"')
+
+
+def channel_uploads_uri(channel_id):
+    """The line that plays a channel's own videos, newest first.
+
+    Mopidy-YouTube reads no channel address — `yt:https://www.youtube.com/@x`
+    looks up to nothing — and its `yt:channel:<id>` plays the channel's
+    PLAYLISTS, which are curated and often someone else's videos. What a person
+    means by a channel is its uploads, and YouTube keeps those as a playlist
+    whose id is the channel's with `UC` turned into `UU`."""
+    return 'yt:playlist:UU' + channel_id[2:]
+
+
+def _channel_from_html(html):
+    """(channel id, channel name) from a channel page, or () when it has none."""
+    m = _YT_CHANNEL_ID_RE.search(html or '')
+    if not m:
+        return ()
+    t = _OG_TITLE_RE.search(html)
+    return next(g for g in m.groups() if g), unescape(t.group(1)).strip() if t else ''
+
+
+def youtube_channel(url):
+    """A YouTube channel address -> {'channel_id', 'uri', 'name'}, or {'error'}.
+
+    `/channel/UC…` answers on the spot; `@handle`, `/c/` and `/user/` need the
+    page, which states its own id — memoised like any page. A leading `yt:` or
+    `youtube:` is accepted, since that is how the address usually arrives: typed
+    into a box as though Mopidy-YouTube could read it."""
+    url = re.sub(r'^(?:yt|youtube):', '', (url or '').strip())
+    m = _YT_CHANNEL_RE.search(url)
+    if not m or not _on(url, _YOUTUBE):
+        return {'error': 'Not a YouTube channel address.'}
+    cid, name = m.group(1) or '', ''
+    if not cid:
+        try:
+            page = f'https://www.youtube.com/{m.group(2)}'
+            # None rather than ('', '') on a miss: _cached keeps only a truthy answer.
+            cid, name = _cached(('yt-channel', page),
+                                lambda: _channel_from_html(
+                                    _fetch(page, cookies=_YT_CONSENT)[1]) or None,
+                                _TTL_PAGE) or ('', '')
+        except requests.HTTPError as e:
+            if getattr(e.response, 'status_code', 0) == 404:
+                return {'error': 'No channel found at that address.'}
+            log.warning('youtube_channel %s: %s', url, e)
+            return {'error': 'YouTube could not be reached — try again.'}
+        except Exception as e:
+            log.warning('youtube_channel %s: %s', url, e)
+            return {'error': 'YouTube could not be reached — try again.'}
+        if not cid:
+            return {'error': 'No channel found at that address.'}
+    return {'channel_id': cid, 'uri': channel_uploads_uri(cid), 'name': name}
+
+
 # Query parameters that say how a player should behave, not what it should
 # play, plus the usual campaign tracking. They are what makes the SAME video
 # arrive under two spellings from two pages.
@@ -276,8 +344,8 @@ def classify(url, page=None):
     return ''
 
 
-def _fetch(url, timeout=None):
-    r = requests.get(url, timeout=timeout or TIMEOUT, allow_redirects=True,
+def _fetch(url, timeout=None, cookies=None):
+    r = requests.get(url, timeout=timeout or TIMEOUT, allow_redirects=True, cookies=cookies,
                      headers={'User-Agent': USER_AGENT,
                               'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
                               'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8'},
@@ -424,7 +492,105 @@ def _expiry_of(url):
     return best
 
 
-def _extract(url, referer, timeout):
+_YT_VIDEO_ID_RE = re.compile(r'(?:video:|[?&]v=|youtu\.be/)([\w-]{11})')
+
+
+def youtube_video_id(uri):
+    """The 11-character id of a YouTube video uri ('youtube:video:<id>',
+    'yt:video:<id>', or a watch address behind 'yt:'), or ''."""
+    m = _YT_VIDEO_ID_RE.search(uri or '')
+    return m.group(1) if m else ''
+
+
+def youtube_channel_of(artist_uri, artist_name=''):
+    """(uploads line, title) of the channel Mopidy-YouTube names as a video's
+    artist ('yt:channel:UC…', 'Name (Channel)'), or ('', '')."""
+    m = re.match(r'^(?:yt|youtube):channel:(UC[\w-]{22})$', artist_uri or '')
+    if not m:
+        return '', ''
+    return channel_uploads_uri(m.group(1)), re.sub(r'\s*\(Channel\)$', '', artist_name or '').strip()
+
+
+def youtube_published(uri, timeout=None):
+    """When a YouTube video was published ('YYYY-MM-DD'), or None. Mopidy-YouTube
+    gives no date; one yt_dlp page read (~2 s) does, without resolving formats."""
+    vid = youtube_video_id(uri)
+    if not vid:
+        return None
+    import yt_dlp
+    opts = {'quiet': True, 'no_warnings': True, 'skip_download': True,
+            'socket_timeout': timeout or TIMEOUT}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info('https://www.youtube.com/watch?v=' + vid,
+                                download=False, process=False)
+    return _published_day(info or {})
+
+
+_yt_refusals = {}           # video id -> why its audio was last refused
+
+
+def youtube_refusal(message):
+    """What an extraction error means for the listener, as a code the page words:
+    `youtube-blocked` is about this server and every video, `youtube-gone` about
+    this one video, `youtube-failed` anything else."""
+    text = (message or '').lower()
+    if 'not a bot' in text or 'sign in to confirm' in text:
+        return 'youtube-blocked'
+    if any(w in text for w in ('video unavailable', 'private video', 'been removed')):
+        return 'youtube-gone'
+    return 'youtube-failed'
+
+
+def youtube_audio_refusal(uri):
+    """Why `youtube_audio` last answered None for this uri."""
+    return _yt_refusals.get(youtube_video_id(uri), 'youtube-failed')
+
+
+def youtube_audio(uri, timeout=None):
+    """The audio file behind a YouTube video uri, for a device to hold offline:
+    {'url','headers','ext','filesize','expires_at'} or None.
+
+    m4a first: an iPhone plays AAC in an <audio> element, not always webm/opus.
+    The googlevideo url is signed and expires (`expire=` in its query, ~6 h), so
+    it is resolved when the bytes are asked for — never at plan time, which
+    would cost one extraction (~2 s) per item of the tracklist — and cached like
+    a `web:` stream. Mopidy-YouTube keeps playing the video on the server; this
+    only exists for the device."""
+    vid = youtube_video_id(uri)
+    if not vid:
+        return None
+    key = 'yt:audio:' + vid
+    hit = _cache.get(key)
+    if hit:
+        age, entry = time.time() - hit[0], hit[1]
+        if entry is None:
+            if age < _TTL_FAILURE:
+                return None
+        else:
+            exp = entry.get('expires_at')
+            if age < _TTL_STREAM and (not exp or time.time() < exp - _EXPIRY_MARGIN):
+                return entry
+    try:
+        info = _extract('https://www.youtube.com/watch?v=' + vid, None, timeout,
+                        fmt='bestaudio[ext=m4a]/bestaudio')
+    except Exception as e:
+        log.error(f'youtube_audio({vid}): {str(e)[:200]}')
+        _yt_refusals[vid] = youtube_refusal(str(e))
+        info = None
+    if not info or not info.get('url'):
+        _cache[key] = (time.time(), None)
+        return None
+    _yt_refusals.pop(vid, None)
+    entry = {'url': info['url'],
+             'headers': dict(info.get('http_headers') or {}),
+             'ext': info.get('ext') or 'm4a',
+             'filesize': info.get('filesize') or info.get('filesize_approx') or None,
+             'expires_at': _expiry_of(info['url'])}
+    _cache[key] = (time.time(), entry)
+    return entry
+
+
+def _extract(url, referer, timeout, fmt='bestaudio/best'):
     """One yt_dlp attempt. Raises — the caller decides what a failure means."""
     import yt_dlp
     opts = {'quiet': True, 'no_warnings': True, 'skip_download': True,
@@ -433,7 +599,7 @@ def _extract(url, referer, timeout):
             # (hls-0_aac_q2), which is the whole point. Vimeo publishes no
             # audio-only format, so `best` there is a progressive mp4 whose
             # video track GStreamer decodes and drops — correct, just wasteful.
-            'format': 'bestaudio/best'}
+            'format': fmt}
     if referer:
         opts['http_headers'] = {'Referer': referer}
     with yt_dlp.YoutubeDL(opts) as ydl:
