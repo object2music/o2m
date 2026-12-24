@@ -298,7 +298,8 @@ class FillMixin:
 
                             # Queue feature-less, unlocked tracks for preemptive enrichment.
                             if (stat is not None and getattr(stat, 'mood_edited_at', None) is None
-                                    and (stat.mood is None or stat.mood == '_' or stat.energy is None)):
+                                    and (stat.mood is None or stat.mood == '_' or stat.energy is None
+                                         or (stat.sound_at is None and stat_uri.startswith('spotify:track:')))):
                                 _enrich_items.append((tl_track.track, stat_uri))
 
                             # Spoken content: fill what makes an episode readable in the

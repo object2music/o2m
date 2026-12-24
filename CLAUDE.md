@@ -2687,15 +2687,22 @@ ReccoBeats gives energy, valence, tempo, key and mode by SPOTIFY ID, 40 tracks a
 key. The tags need an artist's name, and 13,500 of the 14,760 tracks played here without a mood
 had none in the database (2026-12-24): only an id reaches them, and it knew 180 of 240.
 - **Asked before the tags** at a fill, at the end of a play and at startup (`warmup_sound`, 1,000
-  tracks, those without a mood first, the most played first; `GET /api/warmup_sound?limit=`).
-- **A mood that exists is never replaced** (`save_sound`): it fills NULL and `_`, unlocked. Tempo,
-  `major` (1 / 0) and `music_key` (0 = C) go on every track. `mood_source` says where a mood
-  comes from: `sound`, `tags`, `hand`, NULL before v39. So one source can be redone alone.
-- **Its scale is put on ours** (`on_our_scale`, `MIDDLE`): the middle track stays the middle
-  track. As it is, two tracks in five would have read `dark` against one in twenty.
-- **How good it is, is not known**: over 720 tracks it agrees with the Last.fm days at 0.40 on
-  energy and 0.10 on valence (correlation), and those came from a table of tags, not from an ear.
-- **Tempo is not energy and major is not bright**: correlations of 0.05 to 0.25 and 0.04 to 0.08.
+  tracks, the most played first; `GET /api/warmup_sound?limit=`).
+- **Only a mood set by hand is kept** (the user's rule, 2026-12-24: the automatic ones are not
+  reliable). `save_sound` rewrites every other one, the old value going to `MoodBefore` first,
+  which is what an undo reads. A track it does not know keeps what it had. Tempo, `major`
+  (1 / 0) and `music_key` (0 = C) go on every track.
+- **`mood_source` says who wrote a mood**: `hand`, `sound`, `tags`, NULL before v39.
+  `sort_hand_moods`, once per database, sorts those: by hand = more than three decimals (a point
+  dragged; automatic values are rounded to three), or a lock set after the row was opened and
+  alone in its second. 555 rows here; the other locks, which tracks were born with, are lifted.
+- **Its scale is put on the user's** (`on_our_scale`, `SCALE`): same average and spread as the
+  tracks set by hand.
+- **How good it is**, on the 349 tracks set by hand it knows: the right word 50% of the time
+  (always the commonest: 33%), energy on the right side 79% (correlation 0.68), **valence 62%,
+  hardly above a guess (60%)**. On the 221 the tags answer too: 49% against their 23%. A
+  regression on all its measures did no better.
+- **Tempo is not energy and major is not bright**: against the hand-set ones, 0.18 and -0.03.
 - One company, no published rate limit: paced, left alone 30 min after a refusal, and
   every answer is kept (`sound_at`; a track it does not know is asked again after 90 days).
 
@@ -2784,7 +2791,7 @@ row, from June to December 2026**: peewee gives `TimestampField` the current tim
 `null=True` or not, so tracks were born locked and no enrichment touched them (15,398 of the
 15,584 without a mood). The field says `default=None` now, and `unlock_untouched_moods` opens,
 at every start, the locked rows holding no mood, energy nor valence. The 18,600 locked rows
-that do hold a mood stay locked: a hand edit cannot be told apart there. The other
+that do hold a mood are sorted by `sort_hand_moods` (above). The other
 `TimestampField`s still have that default: `liked_at` is set on 65,000 tracks nobody liked.
 
 ### API endpoints

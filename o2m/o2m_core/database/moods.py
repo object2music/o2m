@@ -1,12 +1,13 @@
 """Energy, valence and mood of the tracks: what is missing, what was found."""
 
 import datetime
+from collections import Counter
 
 from peewee import Case, fn
 
 from o2m_core import util
 from o2m_core.o2mmodels import (
-    Album, AlbumTrack, Artist, Track, TrackArtist, db,
+    Album, AlbumTrack, Artist, MoodBefore, Track, TrackArtist, db,
 )
 
 
@@ -136,10 +137,11 @@ class MoodsMixin:
                 & (Track.sound_at.is_null() | (Track.tempo.is_null() & (Track.sound_at < old))))
 
     def get_tracks_without_sound(self, limit=1000):
-        """Uris to ask the sound of: those without a mood first, the most played first."""
+        """Uris to ask the sound of: the most played first, those without a mood before
+        the others at equal plays."""
         no_mood = Case(None, [(Track.mood.is_null() | (Track.mood == '_'), 0)], 1)
         return [t.uri for t in Track.select(Track.uri).where(self._sound_owed())
-                .order_by(no_mood, Track.read_count_end.desc()).limit(limit)]
+                .order_by(Track.read_count_end.desc(), no_mood).limit(limit)]
 
     def lacks_mood(self, uri):
         return Track.select().where(
@@ -151,8 +153,9 @@ class MoodsMixin:
 
     def save_sound(self, found, asked):
         """Store what `audiofeatures` measured: {uri: features} among the uris asked.
-        Tempo, key and mode go on every track; energy, valence and mood only where there
-        was no mood and no hand edit. Returns how many moods were given."""
+        Tempo, key and mode go on every track; energy, valence and mood on every track
+        whose mood was not set by hand, the replaced one kept in MoodBefore. Returns how
+        many moods were written."""
         now, given = datetime.datetime.utcnow(), 0
         with db.atomic():
             for uri in asked:
@@ -162,12 +165,64 @@ class MoodsMixin:
                     continue
                 Track.update(sound_at=now, tempo=f['tempo'], major=f['major'],
                              music_key=f['music_key']).where(Track.uri == uri).execute()
+                free = ((Track.uri == uri) & Track.mood_edited_at.is_null()
+                        & (Track.mood_source.is_null() | (Track.mood_source != 'hand')))
+                old = Track.select(Track.mood, Track.energy, Track.valence, Track.mood_source).where(free).first()
+                if old is None:
+                    continue
+                if old.mood_source != 'sound' and (old.energy is not None or old.mood not in (None, '_')):
+                    MoodBefore.insert(uri=uri, mood=old.mood, energy=old.energy,
+                                      valence=old.valence).on_conflict_ignore().execute()
                 given += Track.update(
                     energy=f['energy'], valence=f['valence'], mood_source='sound',
                     mood=util.mood_from_energy_valence(f['energy'], f['valence']),
-                ).where((Track.uri == uri) & Track.mood_edited_at.is_null()
-                        & (Track.mood.is_null() | (Track.mood == '_'))).execute()
+                ).where(free).execute()
         return given
+
+    def sort_hand_moods(self):
+        """Tell the moods set by hand from the others, once; the others lose the lock they
+        were born with (see unlock_untouched_moods) and can be redone.
+
+        By hand: a value with more than three decimals (a point dragged on the matrix; the
+        automatic ones are all rounded to three), or a lock set later than the row was
+        opened and alone in its second (a word or a figure typed; a fill opens many rows at
+        once). From here on `mood_source` says it."""
+        flag = 'sort_hand_moods'
+        try:
+            if self.get_cache_meta(flag)[0]:
+                return 0, 0
+            rows = db.execute_sql(
+                'SELECT uri, mood, energy, valence, mood_edited_at, last_read_date, mood_source FROM track'
+                ' WHERE mood_edited_at IS NOT NULL OR energy IS NOT NULL OR valence IS NOT NULL').fetchall()
+            seconds = Counter(r[4] for r in rows if r[4] is not None)
+
+            def by_hand(r):
+                _uri, mood, energy, valence, locked, opened, source = r
+                if source:
+                    return source == 'hand'
+                if any(x is not None and abs(x - round(x, 3)) > 2e-6 for x in (energy, valence)):
+                    return True
+                if locked is None or (mood in (None, '_') and energy is None and valence is None):
+                    return False
+                return seconds[locked] == 1 and bool(opened) and abs(locked - opened) >= 5
+            hand = [r for r in rows if by_hand(r)]
+            kept = {r[0] for r in hand}
+            free = [r[0] for r in rows if r[4] is not None and r[0] not in kept]
+            now = datetime.datetime.utcnow()
+            with db.atomic():
+                for i in range(0, len(hand), 500):
+                    uris = [r[0] for r in hand[i:i + 500]]
+                    Track.update(mood_source='hand').where(Track.uri.in_(uris)).execute()
+                    Track.update(mood_edited_at=now).where(
+                        Track.uri.in_(uris) & Track.mood_edited_at.is_null()).execute()
+                for i in range(0, len(free), 500):
+                    Track.update(mood_edited_at=None).where(Track.uri.in_(free[i:i + 500])).execute()
+            self.set_cache_meta(flag, 1)
+            print(f"{flag}: {len(hand)} moods set by hand are kept, {len(free)} tracks unlocked")
+            return len(hand), len(free)
+        except Exception as e:
+            print(f"{flag}: {e}")
+            return 0, 0
 
     def update_track_features(self, uri, mood=None, energy=None, valence=None):
         updates = {}

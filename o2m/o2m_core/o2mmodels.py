@@ -326,6 +326,14 @@ class Genre(BaseModel):
 
 # ─── Join tables ───────────────────────────────────────────────────────────────
 
+class MoodBefore(BaseModel):
+    """The mood a track had before the sound replaced it: what an undo reads."""
+    uri = CharField(primary_key=True)
+    mood = CharField(null=True, max_length=16)
+    energy = FloatField(null=True)
+    valence = FloatField(null=True)
+
+
 class TrackArtist(BaseModel):
     """N:N  track.uri ↔ artist.id"""
     track_uri = CharField(index=True)   # → Track.uri
@@ -1078,6 +1086,7 @@ def _migration_v39(migrator):
                         ('music_key', IntegerField(null=True)),
                         ('sound_at', TimestampField(null=True, utc=True, default=None))):
         _add_column_safe(migrator, 'track', name, field)
+    db.create_tables([MoodBefore], safe=True)
 
 
 _MIGRATIONS = [

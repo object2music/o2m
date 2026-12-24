@@ -28,17 +28,15 @@ DOWN = 1800          # left alone this long after a refusal, unless it says how 
 _TRACK = re.compile(r'spotify:track:([0-9A-Za-z]{22})')
 
 
-# Its middle track -> ours, measured on 720 tracks that had a value from the tags. Its scale
-# sits lower: taken as it is, two tracks in five would have read "dark" against one in twenty.
-MIDDLE = {'energy': (0.46, 0.54), 'valence': (0.42, 0.57)}
+# Its scale -> the user's: (offset, slope) giving its values the average and the spread of
+# the 349 tracks set BY HAND that it knows (2026-12-24). Against those it finds the word in
+# 50% of cases, the tags in 23%; energy is right 4 times in 5, valence hardly beats a guess.
+SCALE = {'energy': (0.108, 0.864), 'valence': (0.228, 0.541)}
 
 
 def on_our_scale(name, x):
-    """The middle track stays the middle track, 0 stays 0, 1 stays 1; order is kept."""
-    theirs, ours = MIDDLE[name]
-    if x < theirs:
-        return round(x * ours / theirs, 3)
-    return round(ours + (x - theirs) * (1 - ours) / (1 - theirs), 3)
+    offset, slope = SCALE[name]
+    return round(offset + slope * x, 3)
 
 
 def read(row):
