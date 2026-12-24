@@ -484,11 +484,18 @@ class WarmupsMixin:
             time.sleep(pause)
         return got
 
+    # The passes that read tags and never ask Spotify.
+    _WITHOUT_SPOTIFY = ('genres', 'moods', 'mood_retry')
+
     def warmup_cache(self, discover_level=5):
         """Orchestrate all warmup passes based on should_warmup() decision.
-        Designed to run in a background thread at startup."""
+        Designed to run in a background thread at startup.
+
+        With no Spotify (not signed in, rate limited) its passes are left out and the
+        others run; one that fails does not stop the next."""
         print(f"warmup_cache: starting (dl={discover_level})")
-        self.fetch_spotify_totals()
+        if self.sp is not None:
+            self.fetch_spotify_totals()
         for entity_type, method in [
             ('liked',           self.warmup_liked_tracks),
             ('albums',          self.warmup_saved_albums),
@@ -499,15 +506,19 @@ class WarmupsMixin:
             ('moods',             lambda: self.warmup_track_moods(batch_size=50, max_batches=5)),  # up to 250/startup, from tags
             ('mood_retry',        lambda: self.warmup_retry_sentinels(batch_size=50, max_batches=4)),  # '_' again, at random
         ]:
-            if self._is_rate_limited():
-                print(f"warmup_cache: rate-limited, stopping before {entity_type}")
-                break
-            if self.should_warmup(entity_type, discover_level):
-                print(f"warmup_cache: running warmup for {entity_type}")
-                method()
-                # Save warmup timestamp for entities whose methods don't do it themselves
-                if entity_type == 'artists' and self._db:
-                    self._db.set_cache_meta('warmup_artists_at', 1)
-            else:
+            if entity_type not in self._WITHOUT_SPOTIFY and (self.sp is None or self._is_rate_limited()):
+                print(f"warmup_cache: no Spotify, leaving out {entity_type}")
+                continue
+            if not self.should_warmup(entity_type, discover_level):
                 print(f"warmup_cache: {entity_type} cache is rich enough, skipping")
+                continue
+            print(f"warmup_cache: running warmup for {entity_type}")
+            try:
+                method()
+            except Exception as e:
+                print(f"warmup_cache: {entity_type} failed: {type(e).__name__}: {e}")
+                continue
+            # Save warmup timestamp for entities whose methods don't do it themselves
+            if entity_type == 'artists' and self._db:
+                self._db.set_cache_meta('warmup_artists_at', 1)
         print("warmup_cache: done")

@@ -123,5 +123,36 @@ class TestNobodyAnswers(unittest.TestCase):
         h._db.update_track_features.assert_called_once_with('u', mood='_')
 
 
+class TestWarmupWithoutSpotify(unittest.TestCase):
+    STEPS = ('warmup_liked_tracks', 'warmup_saved_albums', 'sync_followed_artists',
+             'cache_all_playlists', 'warmup_artist_genres', 'warmup_spotify_features',
+             'warmup_track_moods', 'warmup_retry_sentinels')
+    TAGS = {'warmup_artist_genres', 'warmup_track_moods', 'warmup_retry_sentinels'}
+
+    def run_with(self, sp, limited=False, broken=()):
+        h = handler(key=None)
+        h.sp, h._db, ran = sp, mock.Mock(), set()
+        def step(name):
+            def run(*args, **kwargs):
+                ran.add(name)
+                if name in broken:
+                    raise RuntimeError(name)
+            return run
+        with mock.patch.multiple(h, should_warmup=lambda *a: True, fetch_spotify_totals=mock.Mock(),
+                                 _is_rate_limited=lambda: limited,
+                                 **{n: step(n) for n in self.STEPS}):
+            h.warmup_cache()
+        return h, ran
+
+    def test_the_tags_do_not_wait_for_spotify(self):
+        self.assertEqual(self.run_with(None)[1], self.TAGS)
+        self.assertEqual(self.run_with(mock.Mock(), limited=True)[1], self.TAGS)
+
+    def test_a_pass_that_fails_does_not_stop_the_others(self):
+        h, ran = self.run_with(mock.Mock(), broken=('sync_followed_artists',))
+        self.assertEqual(ran, set(self.STEPS))
+        h._db.set_cache_meta.assert_not_called()   # not done: asked again next time
+
+
 if __name__ == '__main__':
     unittest.main()
