@@ -178,12 +178,13 @@ class PlaysMixin:
         print(f"clear_today_stats_raw: {deleted} rows deleted (since {start_of_day.isoformat()})")
         return deleted
 
-    def create_stat_raw(self, uri, read_time, read_hour, username):
+    def create_stat_raw(self, uri, read_time, read_hour, username, origin=None):
         uri = self.podcast_uri_remove_max_results(uri)
         # read_time maps to the model's `read_date` TimestampField (there is no
         # `read_time` field — the old kwarg was silently dropped, so read_date fell
         # back to the field default). Passing it explicitly records the event time.
-        stat_raw = Stats_Raw.create(uri=uri, read_date=read_time, read_hour=read_hour, username=username)
+        stat_raw = Stats_Raw.create(uri=uri, read_date=read_time, read_hour=read_hour, username=username,
+                                    origin=origin)
         # Remember WHERE in the play sequence this happened, so the selector can ask
         # "how much other music has gone by since?" and not only "how long ago?".
         try:

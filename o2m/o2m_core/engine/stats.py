@@ -75,13 +75,14 @@ class StatsMixin:
         return None
 
     # Update raw stat when finished, skipped or system stopped (if possible)
-    def update_stat_raw(self, uri):
+    def update_stat_raw(self, uri, origin=None):
         now_utc = datetime.datetime.now(datetime.timezone.utc)
         self.dbHandler.create_stat_raw(
             uri,
             now_utc,
             now_utc.hour,   # UTC hour, consistent with the UTC read_date (was local .now().hour)
-            self.username
+            self.username,
+            origin=origin,
         )
 
     def _log_playlist_change(self, track_uri, playlist_uri, action, from_type, to_type, track_name=None):

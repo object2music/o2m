@@ -268,6 +268,7 @@ class Stats_Raw(BaseModel):
     uri = CharField(default=0)
     read_hour = IntegerField(default=0)  # int
     username = TextField(null=True)  # user text
+    origin = CharField(null=True, max_length=16)  # who chose it, see origin.py (NULL: unknown, or before v40)
 
     def __str__(self):
         return "URI : {} | LAST READ : {} | READ Hur : {}".format(
@@ -1050,7 +1051,7 @@ def _migration_v14(migrator):
     _add_column_safe(migrator, 'playlist', 'in_library', BooleanField(null=True, default=True))
 
 
-SCHEMA_VERSION = 39
+SCHEMA_VERSION = 40
 
 def _migration_v36(migrator):
     """Per-pool offline queue and file registry — see OfflineClaim / LocalFile.
@@ -1087,6 +1088,12 @@ def _migration_v39(migrator):
                         ('sound_at', TimestampField(null=True, utc=True, default=None))):
         _add_column_safe(migrator, 'track', name, field)
     db.create_tables([MoodBefore], safe=True)
+
+
+def _migration_v40(migrator):
+    """Who chose a play: the listener, a box, the AUTO mix, a recommendation (see
+    origin.py). Nullable: an older image writes its rows without it."""
+    _add_column_safe(migrator, 'stats_raw', 'origin', CharField(null=True, max_length=16))
 
 
 _MIGRATIONS = [
@@ -1129,6 +1136,7 @@ _MIGRATIONS = [
     (37, "cache_membership_table", _migration_v37),
     (38, "channel_video_table", _migration_v38),
     (39, "track_sound_columns", _migration_v39),
+    (40, "stats_raw_origin", _migration_v40),
 ]
 
 

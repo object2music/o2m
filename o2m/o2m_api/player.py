@@ -7,6 +7,8 @@ from time import sleep
 
 from flask import request
 
+from o2m_core import origin
+
 
 def register(api, ctx):
     mopidy = ctx.mopidy
@@ -209,6 +211,7 @@ def register(api, ctx):
             if not resolved:
                 return jsonify({'error': 'unresolved uri'}), 400
             added = m.tracklist.add(uris=resolved, at_position=at)
+            origin.note_asked(o2mHandler._asked, added)
             tlid = None
             try: tlid = added[0].tlid
             except Exception: pass

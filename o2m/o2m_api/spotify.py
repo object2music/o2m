@@ -9,6 +9,8 @@ import threading
 import spotipy
 from flask import redirect, request
 
+from o2m_core import origin
+
 
 def register(api, ctx):
     mopidy = ctx.mopidy
@@ -339,6 +341,7 @@ with the house Premium account.</li>
             # An 'ended' caused by o2m stopping the track itself is not a skip.
             interrupted = (event.event == "track_playback_ended"
                            and o2mHandler.consume_interrupted(tlid))
+            chosen_by = origin.of_play(info, o2mHandler._asked, tlid, track.uri)
             option_type = info.get('option_type', 'new_mopidy')
             library_link = info.get('library_link', '')
             data = ''
@@ -386,7 +389,7 @@ with the house Premium account.</li>
                             o2mHandler.add_reco_after_track_read(effective_uri,library_link,data,seed_tlid=tlid)
                     if option_type != 'hidden' and option_type != 'trash' :
                         print ("Adding raw stats")
-                        o2mHandler.update_stat_raw(effective_uri)
+                        o2mHandler.update_stat_raw(effective_uri, chosen_by)
 
             # Podcast
             '''if ("podcast+" in track.uri and ("#" in track.uri or "episode" in track.uri) ) or ("youtube:video:" in track.uri) or ("yt:" in track.uri):
@@ -431,7 +434,7 @@ with the house Premium account.</li>
                     o2mHandler.update_stat_track(track,position,option_type,library_link,uri_override=effective_uri,interrupted=interrupted)
 
             if "tunein" in effective_uri:
-                if option_type != 'hidden': o2mHandler.update_stat_raw(effective_uri)
+                if option_type != 'hidden': o2mHandler.update_stat_raw(effective_uri, chosen_by)
 
             # Tracklist filling when empty
             tracklist_length = mopidy.tracklist.get_length()

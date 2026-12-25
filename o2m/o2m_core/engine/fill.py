@@ -9,7 +9,7 @@ import time
 
 import o2m_core.util as util
 from o2m_core import (
-    boxbudget, boxdirectives as bdir, episodeid, radiofrance as rf, webmedia,
+    boxbudget, boxdirectives as bdir, episodeid, origin, radiofrance as rf, webmedia,
 )
 from o2m_core.fillprogress import line_label
 from o2m_core.o2mmodels import Playlist
@@ -280,6 +280,7 @@ class FillMixin:
                             'library_link':    library_link,
                             'library_display': library_display,
                             'box_id':          active_box.uid,
+                            'auto':            origin.in_auto_mix(),
                             'queued_at':       datetime.datetime.utcnow(),
                         }
                         self._note_membership(self._track_info[tl_track.tlid])
@@ -674,6 +675,7 @@ class FillMixin:
                     print(f"preemptive enrich error: {e}")
         threading.Thread(target=_worker, daemon=True).start()
 
+    @origin.auto_mix
     def tracklistfill_auto(self,active_box,max_results=20,discover_level=5,mode='normal'):
         #box is the active box in memory and box1,2.. the database contents of boxes
         try:

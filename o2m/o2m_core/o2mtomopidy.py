@@ -84,6 +84,7 @@ class O2mToMopidy(ResolveMixin,
         # Replaces the parallel box.tlids / box.uris / box.option_types / box.library_link lists.
         # {tlid: {'uri': str, 'option_type': str, 'library_link': str, 'box_id': str}}
         self._track_info = {}
+        self._asked = {}   # tlids added by hand (Play now / Play next), see origin.py
         # tlids whose playback o2m itself cut short (a box deactivated, the
         # tracklist cleared): their 'ended' event is not a listener's skip.
         self._interrupted_tlids = set()

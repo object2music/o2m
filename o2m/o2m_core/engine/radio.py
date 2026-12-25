@@ -2,7 +2,7 @@
 
 import datetime
 
-from o2m_core import radiofrance as rf, webmedia
+from o2m_core import origin, radiofrance as rf, webmedia
 
 
 class RadioMixin:
@@ -225,7 +225,7 @@ class RadioMixin:
         # (Radio France HTTP streams never reach the track_playback_ended stats path).
         # Restricted to this tier per the 3-tier design (lower/middle tiers don't log raw).
         try:
-            self.update_stat_raw(uri)
+            self.update_stat_raw(uri, origin.RADIO)
         except Exception as e:
             print(f"radio save: stats_raw log error: {e!r}", flush=True)
         # Playlist (tier 3): add to the canonical 'new' playlist (ToListen) via the
