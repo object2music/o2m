@@ -467,7 +467,7 @@ class LibraryMixin:
         return [t.uri for t in Track.select(Track.uri).where(
             Track.uri.startswith('spotify:track:')
             & (Track.name.is_null()
-               | ~fn.EXISTS(TrackArtist.select().where(TrackArtist.track_uri == Track.uri)))
+               | ~fn.EXISTS(TrackArtist.select(TrackArtist.track_uri).where(TrackArtist.track_uri == Track.uri)))
         ).order_by(Track.read_count.desc())]
 
     def get_tracks_of_unnamed_artists(self):

@@ -88,6 +88,13 @@ class TestWhatMopidySays(Base):
 
 class TestThePass(Base):
 
+    def test_no_query_reads_the_id_the_shared_database_does_not_have(self):
+        self.sql.execute_sql('ALTER TABLE trackartist RENAME COLUMN id TO other')
+        Track.create(uri='spotify:track:1', name='x')
+        self.assertEqual(self.db.get_unnamed_tracks(), ['spotify:track:1'])
+        self.assertFalse(self.db.is_track_named('spotify:track:1'))
+        self.assertEqual(self.db.get_tracks_of_unnamed_artists(), [])
+
     def test_tracks_then_the_artists_left_and_not_again_the_same_week(self):
         Track.create(uri='spotify:track:1', read_count=1)
         Track.create(uri='spotify:track:2', read_count=9)
