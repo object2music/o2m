@@ -3048,6 +3048,24 @@ identifiers and comments in English. When editing a file that still has French
 comments, translate the ones you touch. (Chat/explanations to the user stay in the
 language the user writes in — this rule is about what lands in the codebase.)
 
+## At rest, the page does nothing
+
+A weak tablet was slow everywhere (2026-12-25), and neither the server nor the queue's
+dashboard was the cause: the mood matrix had been redrawn 60 times a second since June,
+even scrolled out of sight, only to make the playing track's dot pulse, and each of its
+frames repainted the page around it. Page open, music playing, on a browser with no
+graphics card: 78 to 100% of a processor before, 25% after; layouts in 4 s, 245 → 16.
+
+- **The matrix is drawn when what it shows changes** (`paintMatrixIfChanged`): looked at
+  five times a second, at every frame for half a second after a change or a gesture
+  (`wakeMatrix`, called by `setDial`). The playing dot is an element, `#mx-now`.
+- **What moves for ever moves by `transform` and `opacity` only.** The equalizer animated its
+  `height` and the progress bar had a 1 s transition on its `width`, set four times a second:
+  each laid the page out at every frame.
+- **To measure**: CDP `Performance.getMetrics` over a few seconds at rest; a trace
+  (`devtools.timeline`) names what draws. No graphics card in there: blurs and filters are
+  not judged by it.
+
 ## Interface Scale: every length goes through `--ui`
 
 **Write every UI length as `calc(Npx * var(--ui))`, never a bare `Npx`.** `--ui`

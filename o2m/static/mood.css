@@ -855,7 +855,7 @@
   }
   #progress-fill {
     height: 100%; background: var(--accent); border-radius: 0;
-    width: 0%; transition: width 1s linear; position: relative;
+    width: 0%; position: relative;   /* no transition: moved four times a second (tickProgress), it never ended */
   }
   /* poignée de glisser-déposer : visible au survol / pendant le seek */
   #progress-fill::after {
@@ -865,7 +865,6 @@
   }
   #progress-wrap:hover #progress-fill::after,
   #progress-bar.seeking #progress-fill::after { transform: translateY(-50%) scale(1); }
-  #progress-bar.seeking #progress-fill { transition: none; }
   /* Layout, mono family and size come from .o2m-timecode (v1.5). */
   #progress-time { margin-top: calc(3px * var(--ui)); }
 
@@ -1165,10 +1164,18 @@
   }
 
   /* ── Matrix ── */
-  #matrix-section { padding: calc(4px * var(--ui)) calc(14px * var(--ui)) calc(6px * var(--ui)); }
+  #matrix-section { position: relative; padding: calc(4px * var(--ui)) calc(14px * var(--ui)) calc(6px * var(--ui)); }
   #mood-matrix { display: block; width: 100%; aspect-ratio: 1 / 1;
                  touch-action: none; cursor: crosshair; border-radius: 0; }
   #mood-matrix.cursor-resize { cursor: ew-resize; }
+  /* The track playing, on the matrix: placed by paintMatrixIfChanged. */
+  #mx-now { position: absolute; width: calc(16px * var(--ui)); height: calc(16px * var(--ui));
+            margin: calc(-8px * var(--ui)); border-radius: 50%; pointer-events: none;
+            background: rgba(var(--mx-pulse, 255,90,0), 1);
+            animation: mx-now 1.4s ease-in-out infinite alternate; }
+  #mx-now[hidden] { display: none; }
+  body.is-paused #mx-now { animation-play-state: paused; }
+  @keyframes mx-now { from { opacity: .5; transform: scale(.8); } to { opacity: 1; transform: none; } }
   /* Phone: let vertical swipes on the matrix scroll the page (pan-y). Taps still
      set the target, and drags that START on the handle/ring take over the gesture
      (a non-passive touchstart preventDefault claims it). See matrix pointer JS. */
@@ -1219,15 +1226,17 @@
   }
   .eq-icon i {
     flex: 1; background: var(--accent); display: block; border-radius: 0;
+    height: calc(16px * var(--ui)); transform-origin: 50% 100%;
     animation: eq-bounce 0.9s ease-in-out infinite alternate;
   }
   .eq-icon i:nth-child(1) { animation-duration: 0.8s; animation-delay: 0s; }
   .eq-icon i:nth-child(2) { animation-duration: 1.1s; animation-delay: 0.2s; }
   .eq-icon i:nth-child(3) { animation-duration: 0.7s; animation-delay: 0.1s; }
   body.is-paused .eq-icon i { animation-play-state: paused; }
+  /* transform and opacity only: an animated height lays the page out at every frame. */
   @keyframes eq-bounce {
-    from { height: calc(3px * var(--ui)); opacity: .5; }
-    to   { height: calc(16px * var(--ui)); opacity: 1; }
+    from { transform: scaleY(.19); opacity: .5; }
+    to   { transform: none; opacity: 1; }
   }
 
   #tracklist-wrap { display: flex; flex-direction: column; gap: calc(2px * var(--ui)); }

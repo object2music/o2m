@@ -272,6 +272,7 @@
   <div class="panel-body">
   <div id="matrix-section">
     <canvas id="mood-matrix"></canvas>
+    <i id="mx-now" aria-hidden="true" hidden></i>
   </div>
   <div id="dials">
     <div class="dial-wrap">
@@ -525,6 +526,7 @@ function setDialLive(id, v01) {
 }
 
 function setDial(id, v01) {
+  wakeMatrix();
   const fill = document.getElementById('fill-' + id);
   const knob = document.getElementById('knob-' + id);
   const txt  = document.getElementById('txt-' + id);
@@ -4777,6 +4779,8 @@ function initMatrix() {
     const w = canvas.offsetWidth;
     canvas.width  = w * dpr;
     canvas.height = w * dpr;
+    _mxSeen = '';   // a resized canvas is a blank one
+    wakeMatrix();
   }
   resizeCanvas();
   new ResizeObserver(resizeCanvas).observe(canvas);
@@ -4852,8 +4856,8 @@ function initMatrix() {
     if (_moodTouched.size) scheduleApply();   // a drag cut short still counts
   });
   canvas.addEventListener('pointerleave', () => hideMatrixTooltip());
-
-  requestAnimationFrame(drawMatrix);
+  // The quadrant names are drawn with the theme's font, which may land later.
+  document.fonts?.addEventListener('loadingdone', () => { _mxSeen = ''; wakeMatrix(); });
 }
 
 function detectMatrixMode(canvas, e) {
@@ -4896,6 +4900,7 @@ function matrixEditTrack(canvas, e) {
   const energy  = Math.min(1, Math.max(0, (e.clientX - rect.left - PAD) / inner));
   const valence = Math.min(1, Math.max(0, 1 - (e.clientY - rect.top  - PAD) / inner));
   matrixFeatures[matrixCurUri] = { energy, valence };
+  wakeMatrix();
   const set = (id, x) => { const el = document.getElementById(id); if (el) el.textContent = Math.round(x * 10) + '/10'; };
   set('td-energy', energy); set('td-valence', valence);
 }
@@ -5095,33 +5100,60 @@ function matrixResize(canvas, e) {
   setDial('dl', dl / 10);
 }
 
-function drawMatrix(ts) {
-  requestAnimationFrame(drawMatrix);
+/* The matrix is drawn when what it shows has changed, not at every frame: a frame
+   drawn for nothing also repaints the page around it, and a slow tablet spent all its
+   time there. Five looks a second at rest; every frame while something moves, and for
+   half a second after. The dot of the track playing pulses by itself, in CSS (#mx-now). */
+const MX_REST_MS = 200, MX_AWAKE_MS = 500;
+let _mxSeen = '', _mxMoved = 0, _mxTimer = 0, _mxFrame = 0;
+function drawMatrix() {
+  _mxFrame = _mxTimer = 0;
+  if (paintMatrixIfChanged()) _mxMoved = performance.now();
+  if (performance.now() - _mxMoved < MX_AWAKE_MS) _mxFrame = requestAnimationFrame(drawMatrix);
+  else _mxTimer = setTimeout(drawMatrix, MX_REST_MS);
+}
+/* A hand on the matrix or a dial: follow it from the next frame. */
+function wakeMatrix() {
+  _mxMoved = performance.now();
+  if (_mxFrame) return;
+  clearTimeout(_mxTimer);
+  _mxFrame = requestAnimationFrame(drawMatrix);
+}
+function paintMatrixIfChanged() {
   const canvas = document.getElementById('mood-matrix');
-  if (!canvas) return;
+  if (!canvas || !canvas.offsetParent) return false;   // Basic view, or a closed phone section
   const points = [];
   matrixTlItems.forEach(({ uri, tlid }) => {
     const f = matrixFeatures[uri];
     if (f && tlid !== currentTlid) points.push(f);
   });
-  paintMoodRadar(canvas, {
-    points, current: matrixFeatures[matrixCurUri], ts,
-    target: { energy: appState.energy, valence: appState.valence, dl: appState.dl },
-    live: moodLive,
-  });
+  const current = matrixFeatures[matrixCurUri] || null;
+  const target = { energy: appState.energy, valence: appState.valence, dl: appState.dl };
+  const seen = JSON.stringify([points, current, target, moodLive, canvas.width, canvas.offsetWidth,
+                               canvas.offsetLeft, canvas.offsetTop, themeColors, MX_FONT]);
+  if (seen === _mxSeen) return false;
+  _mxSeen = seen;
+  paintMoodRadar(canvas, { points, target, live: moodLive });
+  const dot = document.getElementById('mx-now');
+  dot.hidden = !current;
+  if (current) {
+    const inner = canvas.offsetWidth - 2 * PAD;
+    dot.style.left = canvas.offsetLeft + PAD + current.energy * inner + 'px';
+    dot.style.top  = canvas.offsetTop + PAD + (1 - current.valence) * inner + 'px';
+  }
+  return true;
 }
 
 /* The mood radar itself, given what to draw — the Full view's matrix
-   (drawMatrix, every frame) and the box editor's "Mood of the content"
+   (drawMatrix) and the box editor's "Mood of the content"
    (renderBxMood) are the same picture with different data.
      points:    [{energy, valence, popularity}] — greyscale by popularity
-     current:   {energy, valence} pulsing in the accent (the track playing), or none
      highlight: {energy, valence} ringed, still (a row pointed at), or none
      target:    {energy, valence, dl} — the dot and its dashed DL circle
      live:      {energy, valence, dl} a box imposes right now — a thin plain circle
                 with no centre dot (that would read as the track playing), or none
    The canvas must already carry its backing size (W·dpr square). */
-function paintMoodRadar(canvas, { points = [], current = null, highlight = null, target, live = null, ts = 0 }) {
+function paintMoodRadar(canvas, { points = [], highlight = null, target, live = null }) {
   const dpr   = window.devicePixelRatio || 1;
   const W     = canvas.width  / dpr;
   const H     = canvas.height / dpr;
@@ -5196,27 +5228,11 @@ function paintMoodRadar(canvas, { points = [], current = null, highlight = null,
   });
 
   /* A point picked from outside (the box editor's list): ringed, not pulsing —
-     the pulse says "playing", which this is not. */
+     the pulse (#mx-now) says "playing", which this is not. */
   if (highlight) {
     ctx.beginPath();
     ctx.arc(ex(highlight.energy), vy(highlight.valence), 7 * UI_SCALE, 0, Math.PI * 2);
     ctx.strokeStyle = accentColor(1); ctx.lineWidth = 2.5; ctx.stroke();
-  }
-
-  /* Currently playing — blinking dot in the theme's accent color */
-  const curF = current;
-  if (curF) {
-    const cx = ex(curF.energy), cy = vy(curF.valence);
-    const pulse = (Math.sin(ts / 450) + 1) / 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, (9 + pulse * 6) * UI_SCALE, 0, Math.PI * 2);
-    ctx.strokeStyle = accentColor(0.28 * (1 - pulse));
-    ctx.lineWidth = 2; ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, 7 * UI_SCALE, 0, Math.PI * 2);
-    ctx.fillStyle = accentColor(0.45 + 0.55 * pulse);
-    ctx.fill();
-    ctx.strokeStyle = accentColor(1);
-    ctx.lineWidth = 2.5; ctx.stroke();
   }
 
   /* DL area — dashed circle */
@@ -11120,14 +11136,12 @@ function setClock(posMs, playing) {
   pushPositionState();   // single authoritative push; the OS interpolates from here
 }
 // Optimistic snap of the progress bar to 0 on next/prev, before refreshNowPlaying
-// arrives. Bypasses CSS `transition: width 1s linear` so bar jumps instantly.
+// arrives.
 function resetProgress() {
   progBaseMs = 0; progBaseAt = Date.now();
   const fill = document.getElementById('progress-fill');
   if (fill) {
-    fill.style.transition = 'none';
     fill.style.width = '0%';
-    requestAnimationFrame(() => { fill.style.transition = ''; });
   }
   document.getElementById('prog-elapsed').textContent = msToMin(0);
 }
