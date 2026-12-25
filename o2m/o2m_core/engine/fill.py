@@ -298,7 +298,8 @@ class FillMixin:
 
                             # Queue feature-less, unlocked tracks for preemptive enrichment.
                             if (stat is not None and getattr(stat, 'mood_edited_at', None) is None
-                                    and (stat.mood is None or stat.mood == '_' or stat.energy is None)):
+                                    and (stat.mood is None or stat.mood == '_' or stat.energy is None
+                                         or (stat.sound_at is None and stat_uri.startswith('spotify:track:')))):
                                 _enrich_items.append((tl_track.track, stat_uri))
 
                             # Spoken content: fill what makes an episode readable in the
@@ -637,10 +638,9 @@ class FillMixin:
         except Exception as e:
             print(f"deferred mood error ({name}): {e}")
 
-    def _enrich_track_features_async(self, track, uri, stat=None):
+    def _enrich_track_features_async(self, track, uri):
         """Background single-track enrichment (deferred, on playback end)."""
-        threading.Thread(target=self._enrich_track_features_sync,
-                         args=(track, uri, stat), daemon=True).start()
+        self._enrich_tracks_preemptive([(track, uri)])
 
     def _enrich_tracks_preemptive(self, items):
         """Enrich a batch of just-added feature-less tracks in ONE background worker,
@@ -649,14 +649,19 @@ class FillMixin:
         if not items:
             return
         def _worker():
+            try:   # the sound first, by id; the tags for those it does not know
+                self.spotifyHandler.learn_sound([uri for _track, uri in items])
+            except Exception as e:
+                print(f"preemptive sound: {e}")
+            left = [i for i in items if self.dbHandler.lacks_mood(i[1])]
             try:
                 self.spotifyHandler._prime_tags([
-                    (track.artists[0].name, track.name) for track, uri in items
+                    (track.artists[0].name, track.name) for track, uri in left
                     if getattr(track, 'artists', None) and getattr(track, 'name', None)
                     and 'spotify:track:' in uri])
             except Exception as e:
                 print(f"preemptive enrich: {e}")
-            for track, uri in items:
+            for track, uri in left:
                 try:
                     self._enrich_track_features_sync(track, uri)
                     time.sleep(0.25)

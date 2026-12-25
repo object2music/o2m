@@ -416,7 +416,7 @@ class StatsMixin:
                                     if result5: self._log_playlist_change(uri[0], playlist.tracks[0].uri, 'remove', _from_option_type, 'library', _track_name)
 
         # Deferred mood enrichment on playback end (mood=NULL / '_' / energy=NULL).
-        self._enrich_track_features_async(track, uri, stat)
+        self._enrich_track_features_async(track, uri)
 
         print(f"\n\nUpdate and Fix {fix} stat track {stat}\n\n")
         stat.update()

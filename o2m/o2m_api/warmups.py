@@ -96,6 +96,16 @@ def register(api, ctx):
         from flask import jsonify
         return jsonify({'status': 'started', 'tracks_pending': pending})
 
+    @api.route('/api/warmup_sound')
+    def api_warmup_sound():
+        """Measure tracks on their sound now (background): `?limit=`, 5,000 at most."""
+        from flask import jsonify
+        limit = max(1, min(request.args.get('limit', 1000, type=int), 5000))
+        threading.Thread(target=o2mHandler.spotifyHandler.warmup_sound, args=(limit,),
+                         daemon=True).start()
+        return jsonify({'status': 'started',
+                        'tracks_pending': o2mHandler.dbHandler.count_tracks_without_sound()})
+
     @api.route('/api/recompute_popularity')
     def api_recompute_popularity():
         """Recompute the composite popularity score for all tracks (background, stats_v2)."""

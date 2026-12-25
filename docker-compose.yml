@@ -50,8 +50,10 @@ services:
     ports:
       - ${PORT_O2M_API}:6681
     depends_on:
-      - mopidy
-      - mysql
+      mopidy:
+        condition: service_started
+      mysql:
+        condition: service_healthy
     volumes:
       - ./o2m:/app
       - /var/run/docker.sock:/var/run/docker.sock
@@ -105,21 +107,23 @@ services:
       - prod
     image: mysql:5.7
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}   # set it in .env before the first start
       MYSQL_DATABASE: ${DB_NAME}
       MYSQL_USER: ${DB_USERNAME}
       MYSQL_PASSWORD: ${DB_PASSWORD}
     ports:
-      - "${PORT_MYSQL}:3306"
+      # This machine only. To reach it from another one: BIND_DB=0.0.0.0 in .env
+      - "${BIND_DB:-127.0.0.1}:${PORT_MYSQL}:3306"
     volumes:
       - ./data/db:/var/lib/mysql
       - ./o2m/samples/mysql:/docker-entrypoint-initdb.d
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3306"]
-      interval: 120s
+      # Over TCP: while it creates its files, MySQL only listens on its socket.
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 10s
       timeout: 10s
-      retries: 1
+      retries: 30
       start_period: 40s
 
   phpmyadmin:
@@ -133,7 +137,7 @@ services:
       #PMA_USER: xxx
       #PMA_PASSWORD: xxx
     ports:
-      - "${PORT_PHPMYADMIN}:80"
+      - "${BIND_DB:-127.0.0.1}:${PORT_PHPMYADMIN}:80"
     depends_on:
       - mysql
     restart: always
