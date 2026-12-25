@@ -138,6 +138,13 @@ class TestGenres(Base):
         self.assertEqual((asked.call_count, out['count_with_genres']), (1, 1))
         self.assertEqual(self.db.get_artist_genres('wax'), ['trip hop'])
 
+    def test_one_slow_answer_does_not_end_the_pass(self):
+        self.db.name_artists([{'id': f'a{n}', 'name': 'x'} for n in range(250)])
+        self.assertEqual(self.run_with([Unavailable('slow'), {}, {'wax': ['trip hop']}])[1].call_count, 3)
+        self.assertEqual(self.db.get_artist_genres('wax'), ['trip hop'])
+        self.db.name_artists([{'id': f'b{n}', 'name': 'x'} for n in range(400)])
+        self.assertEqual(self.run_with(Unavailable('down'))[1].call_count, 3)
+
     def test_the_others_go_through_their_songs_even_when_wikidata_is_down(self):
         self.h._open_tags.tags.side_effect = lambda level, artist, title: \
             [('jazz', 3)] if (artist, title) == ('Solo', 'B') else []

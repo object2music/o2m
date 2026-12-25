@@ -294,18 +294,22 @@ class WarmupsMixin:
             if genres:
                 self._db.save_artist_genres(artist_id, genres)
 
-        known = set()
+        known, silent = set(), 0
         if not lastfm:
-            try:
-                for i in range(0, len(artist_ids), 100):
-                    for artist_id, genres in wikidata_genres(artist_ids[i:i + 100]).items():
-                        genres = [g for g in genres if not self._is_noise_tag(g)]
-                        if genres:
-                            keep(artist_id, genres)
-                            known.add(artist_id)
-                    time.sleep(1)
-            except Unavailable as e:
-                print(f"warmup_artist_genres: {e}")
+            for i in range(0, len(artist_ids), 100):
+                try:
+                    found, silent = wikidata_genres(artist_ids[i:i + 100]), 0
+                except Unavailable as e:   # one slow answer is common: the next hundred is asked
+                    print(f"warmup_artist_genres: {e}")
+                    found, silent = {}, silent + 1
+                    if silent == 3:
+                        break
+                for artist_id, genres in found.items():
+                    genres = [g for g in genres if not self._is_noise_tag(g)]
+                    if genres:
+                        keep(artist_id, genres)
+                        known.add(artist_id)
+                time.sleep(1)
             print(f"warmup_artist_genres: Wikidata knows {len(known)}")
         # One by one, through their songs: `titles` has the most played artist first.
         titles = self._db.get_artist_track_names([i for i in artist_ids if i not in known])
