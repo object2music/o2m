@@ -1,5 +1,6 @@
 """The background passes that keep the cache whole: library, genres, moods."""
 
+import datetime
 import time
 
 import spotipy
@@ -12,7 +13,7 @@ class WarmupsMixin:
     # ─── Cache health ──────────────────────────────────────────────────────────
 
     # TTL (days) between warmup runs per entity type
-    _WARMUP_TTL = {'liked': 7, 'artists': 7, 'albums': 7, 'playlist_tracks': 3, 'genres': 14, 'moods': 30, 'mood_retry': 1, 'spotify_features': 7}
+    _WARMUP_TTL = {'liked': 7, 'artists': 7, 'albums': 7, 'playlist_tracks': 3, 'genres': 14, 'moods': 30, 'mood_retry': 1, 'spotify_features': 7, 'names': 7}
     def fetch_spotify_totals(self):
         """Fetch Spotify totals (liked, artists, albums, playlists) and store in CacheMeta.
         Called once at startup; safe to call again to refresh.
@@ -241,66 +242,94 @@ class WarmupsMixin:
             pass
         return None
 
-    def warmup_artist_genres(self):
-        """Fetch genres for up to 30 artists not yet in ArtistGenre, from Last.fm, or
-        from Wikidata then ListenBrainz (`_tags_of`). Run by warmup_cache, /api/warmup_genres and
+    def warmup_names(self, batch_size=50, pause=1.0, force=False):
+        """Ask Mopidy the title, artists and album of the tracks that lack them, then the
+        name of the artists that have none. Its application, not ours: our quota is not
+        spent. Those Spotify no longer has stay as they are, asked again a week later."""
+        if not self._db or not self._mopidy:
+            return 0
+        _, at = self._db.get_cache_meta('warmup_names_at')
+        if at and not force and (datetime.datetime.utcnow() - at).days < self._WARMUP_TTL['names']:
+            return 0
+        done = 0
+        for what, read in (('tracks', self._db.get_unnamed_tracks),
+                           ('artists', self._db.get_tracks_of_unnamed_artists)):
+            uris, found = read(), 0
+            for i in range(0, len(uris), batch_size):
+                answer = self._mopidy.library.lookup(uris=uris[i:i + batch_size]) or {}
+                for uri, tracks in answer.items():
+                    if tracks and getattr(tracks[0], 'name', None):
+                        self._db.save_track_metadata(self._from_mopidy(tracks[0], uri))
+                        found += 1
+                time.sleep(pause)
+            print(f"warmup_names: {what}: {found} of {len(uris)} answered")
+            done += found
+            if uris and not found and len(uris) > batch_size:
+                print("warmup_names: Mopidy has no Spotify, asked again next time")
+                return done
+        self._db.set_cache_meta('warmup_names_at', 1)
+        return done
+
+    _WIKIDATA_ARTISTS = 2000   # per run: 20 requests
+    _TAGGED_ARTISTS = 60       # per run, one by one, for those Wikidata does not know
+
+    def warmup_artist_genres(self, limit=_WIKIDATA_ARTISTS):
+        """Genres for the artists that have none: Wikidata for up to `limit` of them, a
+        hundred at a time, then ListenBrainz for the most played of the others; or
+        Last.fm alone, with a key it accepts. Run by warmup_cache, /api/warmup_genres and
         /api/diag/genres. Returns a dict of results for diagnostic use."""
         if not self._db:
             return {'error': 'no db'}
         from o2m_core.o2mmodels import ArtistGenre, Artist
         existing_before = ArtistGenre.select().count()
-        artist_ids = self._db.get_artist_ids_without_genres(max_count=30)
-        if not artist_ids:
-            print(f"warmup_artist_genres: all artists already have genres ({existing_before} genre entries)")
-            return {'genre_entries_before': existing_before, 'genre_entries_after': existing_before,
-                    'artists_checked': [], 'count_with_genres': 0, 'count_without': 0}
-
-        source = 'Last.fm' if self._lastfm_usable() else 'open data'
-        print(f"warmup_artist_genres: {existing_before} genre entries, fetching for {len(artist_ids)} artists via {source}")
-        count = 0
-        no_genre_count = 0
-        artists_checked = []
+        artist_ids = self._db.get_artist_ids_without_genres(max_count=limit)
+        lastfm = self._lastfm_accepts()
+        print(f"warmup_artist_genres: {existing_before} genre entries, {len(artist_ids)} artists "
+              f"to ask {'Last.fm' if lastfm else 'open data'}")
         names = {a.id: a.name for a in Artist.select(Artist.id, Artist.name).where(Artist.id.in_(artist_ids))}
-        titles = self._db.get_artist_track_names(artist_ids)
-        known = {}
-        if not self._lastfm_usable():
+        checked = []
+
+        def keep(artist_id, genres):
+            checked.append({'id': artist_id, 'name': names.get(artist_id), 'genres_raw': genres})
+            if genres:
+                self._db.save_artist_genres(artist_id, genres)
+
+        known = set()
+        if not lastfm:
             try:
-                known = {i: [g for g in genres if not self._is_noise_tag(g)]
-                         for i, genres in wikidata_genres(artist_ids).items()}
+                for i in range(0, len(artist_ids), 100):
+                    for artist_id, genres in wikidata_genres(artist_ids[i:i + 100]).items():
+                        genres = [g for g in genres if not self._is_noise_tag(g)]
+                        if genres:
+                            keep(artist_id, genres)
+                            known.add(artist_id)
+                    time.sleep(1)
             except Unavailable as e:
                 print(f"warmup_artist_genres: {e}")
-        artist_ids.sort(key=lambda i: not known.get(i))   # an outage below stops the rest only
+            print(f"warmup_artist_genres: Wikidata knows {len(known)}")
+        # One by one, through their songs: `titles` has the most played artist first.
+        titles = self._db.get_artist_track_names([i for i in artist_ids if i not in known])
+        asked = list(titles.items())[:self._TAGGED_ARTISTS]
         try:
-            for n, artist_id in enumerate(artist_ids):
-                if not known.get(artist_id) and (n == 0 or known.get(artist_ids[n - 1])):
-                    self._prime_tags([(names[i], t) for i in artist_ids[n:] for t in titles.get(i, [])])
-                genres = known.get(artist_id) or self._artist_top_tags(
-                    names[artist_id], titles.get(artist_id, []))
-                artists_checked.append({'id': artist_id, 'name': names[artist_id], 'genres_raw': genres})
-                if genres:
-                    self._db.save_artist_genres(artist_id, genres)
-                    count += 1
-                    print(f"  genres: {names[artist_id]} → {genres[:3]}")
-                else:
-                    no_genre_count += 1
-                if self._lastfm_usable():
+            self._prime_tags([(names[i], t) for i, songs in asked for t in songs])
+            for artist_id, songs in asked:
+                keep(artist_id, self._artist_top_tags(names[artist_id], songs))
+                if lastfm:
                     time.sleep(0.3)
         except Unavailable as e:
             print(f"warmup_artist_genres: stopping, {e}")
 
+        count = sum(1 for c in checked if c['genres_raw'])
         existing_after = ArtistGenre.select().count()
-        print(f"warmup_artist_genres: done — {count} with genres, {no_genre_count} without, out of {len(artist_ids)}")
-        # Only set TTL when no artists remain — lets warmup_cache re-run each startup until complete
-        remaining = self._db.get_artist_ids_without_genres(max_count=1)
-        if not remaining:
+        print(f"warmup_artist_genres: done — {count} artists with genres, {len(checked) - count} without")
+        if not self._db.get_artist_ids_without_genres(max_count=1):
             self._db.set_cache_meta('warmup_genres_at', existing_after or 1)
-            print("warmup_artist_genres: all artists covered, TTL set (next run in 14 days)")
         return {
             'genre_entries_before': existing_before,
             'genre_entries_after': existing_after,
-            'artists_checked': artists_checked,
+            'artists_checked': checked,
             'count_with_genres': count,
-            'count_without': no_genre_count,
+            'count_without': len(checked) - count,
         }
 
     def warmup_spotify_features(self, batch_size=100, max_batches=20):
@@ -496,7 +525,7 @@ class WarmupsMixin:
         return got
 
     # The passes that never ask Spotify.
-    _WITHOUT_SPOTIFY = ('genres', 'sound', 'moods', 'mood_retry')
+    _WITHOUT_SPOTIFY = ('names', 'genres', 'sound', 'moods', 'mood_retry')
 
     def warmup_cache(self, discover_level=5):
         """Orchestrate all warmup passes based on should_warmup() decision.
@@ -512,7 +541,8 @@ class WarmupsMixin:
             ('albums',          self.warmup_saved_albums),
             ('artists',         self.sync_followed_artists),      # already pages + caches
             ('playlist_tracks', self.cache_all_playlists),
-            ('genres',            self.warmup_artist_genres),       # 30/run; repeats until all done
+            ('names',             self.warmup_names),               # before the tags: they start from a name
+            ('genres',            self.warmup_artist_genres),
             ('spotify_features',  lambda: self.warmup_spotify_features(batch_size=100, max_batches=5)),  # up to 500/startup via Spotify
             ('sound',             self.warmup_sound),               # 1,000/startup, before the tags
             ('moods',             lambda: self.warmup_track_moods(batch_size=50, max_batches=5)),  # up to 250/startup, from tags

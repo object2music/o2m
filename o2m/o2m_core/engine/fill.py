@@ -649,6 +649,11 @@ class FillMixin:
         if not items:
             return
         def _worker():
+            for track, uri in items:
+                try:
+                    self.spotifyHandler.cache_track_from_mopidy(track, uri)
+                except Exception as e:
+                    print(f"naming {uri}: {e}")
             try:   # the sound first, by id; the tags for those it does not know
                 self.spotifyHandler.learn_sound([uri for _track, uri in items])
             except Exception as e:

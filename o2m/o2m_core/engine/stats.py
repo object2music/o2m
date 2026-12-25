@@ -103,11 +103,10 @@ class StatsMixin:
     # Update tracks stat when finished, skipped or system stopped (if possible)
     def update_stat_track(self, track, pos=0, option_type='', library_link='', fix=False, uri_override=None, interrupted=False):
         # Populate metadata cache from Mopidy track object (no API call)
-        self.spotifyHandler.cache_track_from_mopidy(track)
-
         # uri_override allows callers to record stats under the canonical Spotify URI
         # even when the track was played from a local file (file:// URI)
         uri = uri_override or track.uri
+        self.spotifyHandler.cache_track_from_mopidy(track, uri)
 
         #Harmonize option_type if new
         if 'new' in option_type: option_type='new'

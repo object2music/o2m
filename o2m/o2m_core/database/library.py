@@ -2,7 +2,7 @@
 
 import datetime
 
-from peewee import JOIN
+from peewee import JOIN, fn
 
 from o2m_core.o2mmodels import (
     Album, AlbumArtist, AlbumGenre, AlbumTrack, Artist, ArtistGenre, Box, Genre,
@@ -217,7 +217,8 @@ class LibraryMixin:
         update_fields = {k: v for k, v in row.items() if k != 'id' and v is not None}
         Album.insert(row).on_conflict(action='update', update=update_fields).execute()
         # Link album → artists
-        for pos, artist in enumerate(album_data.get('artists') or []):
+        self.name_artists(artists)
+        for pos, artist in enumerate(artists):
             if artist.get('id'):
                 try:
                     AlbumArtist.insert(
@@ -446,16 +447,6 @@ class LibraryMixin:
 
     # ─── Track (stats) cache ───────────────────────────────────────────────────
 
-    def get_track(self, uri):
-        """Return Stats row with fresh cache metadata, or None."""
-        try:
-            t = Track.get_by_id(uri)
-            if self.is_cache_fresh(t.cached_at, 'track'):
-                return t
-        except Track.DoesNotExist:
-            pass
-        return None
-
     def get_cached_album_id(self, track_uri):
         """Return album_id for track_uri from DB (any freshness), or None."""
         try:
@@ -465,6 +456,27 @@ class LibraryMixin:
         except Exception:
             pass
         return None
+
+    def is_track_named(self, uri):
+        """Whether the row has its title and its artists."""
+        return (Track.select().where((Track.uri == uri) & Track.name.is_null(False)).exists()
+                and TrackArtist.select().where(TrackArtist.track_uri == uri).exists())
+
+    def get_unnamed_tracks(self):
+        """Uris of the Spotify tracks without a title or an artist, the most played first."""
+        return [t.uri for t in Track.select(Track.uri).where(
+            Track.uri.startswith('spotify:track:')
+            & (Track.name.is_null()
+               | ~fn.EXISTS(TrackArtist.select().where(TrackArtist.track_uri == Track.uri)))
+        ).order_by(Track.read_count.desc())]
+
+    def get_tracks_of_unnamed_artists(self):
+        """One track of each artist whose name is not known: it is what names them."""
+        rows = (TrackArtist.select(fn.MIN(TrackArtist.track_uri))
+                .join(Artist, JOIN.LEFT_OUTER, on=(Artist.id == TrackArtist.artist_id))
+                .where(Artist.name.is_null() & TrackArtist.track_uri.startswith('spotify:track:'))
+                .group_by(TrackArtist.artist_id).tuples())
+        return list(dict.fromkeys(r[0] for r in rows))
 
     def save_track_metadata(self, track_data):
         """Update (or create) a Stats row with Spotify track metadata.
@@ -504,6 +516,7 @@ class LibraryMixin:
             self.save_album_track(album_id, uri, track_data.get('track_number') or 0)
 
         # Link track → artists
+        self.name_artists(track_data.get('artists'))
         for pos, artist in enumerate(track_data.get('artists') or []):
             if artist.get('id'):
                 try:

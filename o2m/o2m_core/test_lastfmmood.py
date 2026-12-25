@@ -125,9 +125,9 @@ class TestNobodyAnswers(unittest.TestCase):
 
 class TestWarmupWithoutSpotify(unittest.TestCase):
     STEPS = ('warmup_liked_tracks', 'warmup_saved_albums', 'sync_followed_artists',
-             'cache_all_playlists', 'warmup_artist_genres', 'warmup_spotify_features',
+             'cache_all_playlists', 'warmup_names', 'warmup_artist_genres', 'warmup_spotify_features',
              'warmup_track_moods', 'warmup_retry_sentinels')
-    TAGS = {'warmup_artist_genres', 'warmup_track_moods', 'warmup_retry_sentinels'}
+    TAGS = {'warmup_names', 'warmup_artist_genres', 'warmup_track_moods', 'warmup_retry_sentinels'}
 
     def run_with(self, sp, limited=False, broken=()):
         h = handler(key=None)

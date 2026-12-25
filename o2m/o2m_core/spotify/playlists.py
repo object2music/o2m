@@ -30,24 +30,9 @@ class PlaylistsMixin:
 
         items = []
         for track in (getattr(playlist, 'tracks', None) or []):
-            uri = getattr(track, 'uri', None)
-            if not uri:
+            if not getattr(track, 'uri', None):
                 continue
-            album = getattr(track, 'album', None)
-            album_id = self._spotify_id(getattr(album, 'uri', None))
-            data = {
-                'uri':          uri,
-                'name':         getattr(track, 'name', None),
-                'duration_ms':  getattr(track, 'length', None),
-                'track_number': getattr(track, 'track_no', None),
-                'artists': [
-                    {'id': self._spotify_id(getattr(a, 'uri', None)), 'name': getattr(a, 'name', None)}
-                    for a in (getattr(track, 'artists', None) or []) if getattr(a, 'name', None)
-                ],
-            }
-            if album_id:
-                data['album'] = {'id': album_id, 'uri': album.uri, 'name': getattr(album, 'name', None)}
-            items.append({'track': data, 'added_at': None})
+            items.append({'track': self._from_mopidy(track), 'added_at': None})
         if with_name:
             return items, getattr(playlist, 'name', None)
         return items

@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them) `test_audiofeatures.py` (what is measured on the sound, and where it may be written), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them) `test_audiofeatures.py` (what is measured on the sound, and where it may be written), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once), `test_names.py` (a track's title and artists, an artist's name) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -2759,9 +2759,21 @@ sets energy/valence but leaves mood=NULL — **these tracks are picked up again 
 
 ### Genre pipeline
 
-`warmup_artist_genres` (`spotify/warmups.py`) — called inside `warmup_cache`:
-- 30 artists per run: Wikidata for all of them at once, ListenBrainz for the others (through
-  three songs of each); or Last.fm `artist.getTopTags`, 0.3 s apart, with a key it accepts
+**Everything starts from a name** (2026-12-25). Tags reach a track through its artist, and
+13,834 of the 23,621 Spotify tracks played here had no title nor artist, 9,258 artists no name:
+- `cache_track_from_mopidy` skipped a row that was "fresh", and a row is dated when it is opened,
+  EMPTY. It now asks `is_track_named`, and runs for every track added, not only played.
+- `save_track_metadata` linked the artists by id and dropped their names: `name_artists` opens
+  their rows, `cached_at` empty, so that `get_artist` does not take a name for a whole artist.
+- `warmup_names`, before the tags at each start (`GET /api/warmup_names`), names what is left:
+  through Mopidy, 50 at a time, so our quota is not spent. Done, it rests a week: what stays is
+  what Spotify no longer has.
+
+`warmup_artist_genres`, next in `warmup_cache` (`GET /api/warmup_genres?limit=`):
+- Wikidata for up to 2,000 artists without genres, a hundred per request, then ListenBrainz for
+  60 of the others, through three songs of each, the most played first; or Last.fm alone.
+- **Last.fm is asked whether it takes the key first** (`_lastfm_accepts`): `_lastfm_usable` says
+  yes until the first refusal, so each start left Wikidata out, and found 0 or 1 artist of 30.
 - TTL = 14 days, **only set when all artists are covered**
 
 ### Prod DB fill rates (shared o2m_0/o2m_1 database, measured 2026-09-02)

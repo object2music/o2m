@@ -10,61 +10,36 @@ import spotipy
 
 class CatalogueMixin:
 
-    def cache_track_from_mopidy(self, mopidy_track):
-        """Populate track cache from a Mopidy track object — zero API calls.
-
-        Mopidy already carries name, length, track_no and the album URI from
-        which we derive the Spotify album ID.  Called on every playback event
-        so metadata is captured even without a full Spotify sync.
-        Only writes if the track has no cached metadata yet.
-        """
-        if not self._db or not mopidy_track:
-            return
-        uri = getattr(mopidy_track, 'uri', None)
-        if not uri or not uri.startswith('spotify:track:'):
-            return
-        # Skip if already cached (fresh)
-        if self._db.get_track(uri):
-            return
-
-        # Extract album_id from Mopidy album URI (spotify:album:ID)
-        album_id = None
-        album_name = None
-        artist_name = None
-        mopidy_album = getattr(mopidy_track, 'album', None)
-        if mopidy_album:
-            album_uri = getattr(mopidy_album, 'uri', '') or ''
-            parts = album_uri.split(':')
-            if len(parts) >= 3 and parts[1] == 'album':
-                album_id = parts[2]
-            album_name = getattr(mopidy_album, 'name', None)
-
-        mopidy_artists = getattr(mopidy_track, 'artists', None) or []
-        if mopidy_artists:
-            artist_name = getattr(next(iter(mopidy_artists)), 'name', None)
-
-        # Build a minimal track dict compatible with save_track_metadata()
-        track_dict = {
-            'uri':          uri,
-            'name':         getattr(mopidy_track, 'name', None),
-            'duration_ms':  getattr(mopidy_track, 'length', None),
-            'track_number': getattr(mopidy_track, 'track_no', None),
-            'preview_url':  None,
-            'album':        {'id': album_id, 'name': album_name,
-                             'artists': [{'id': None, 'name': artist_name}]
-                             } if album_id else {},
-            'artists':      [],  # Spotify artist IDs not available from Mopidy
+    def _from_mopidy(self, track, uri=None):
+        """A Mopidy track shaped like the Web API's, for `save_track_metadata`. `uri`:
+        the canonical one, when Mopidy was handed something else (a downloaded file)."""
+        def people(of):
+            return [{'id': self._spotify_id(getattr(a, 'uri', None)), 'name': a.name}
+                    for a in (getattr(of, 'artists', None) or []) if getattr(a, 'name', None)]
+        data = {
+            'uri':          uri or getattr(track, 'uri', None),
+            'name':         getattr(track, 'name', None),
+            'duration_ms':  getattr(track, 'length', None),
+            'track_number': getattr(track, 'track_no', None),
+            'artists':      people(track),
         }
-        self._db.save_track_metadata(track_dict)
+        album = getattr(track, 'album', None)
+        album_id = self._spotify_id(getattr(album, 'uri', None))
+        if album_id:
+            data['album'] = {'id': album_id, 'uri': album.uri, 'name': getattr(album, 'name', None),
+                             'artists': people(album) or data['artists'][:1]}
+        return data
 
-        # Cache album with artist_name if not already present
-        if album_id and not self._db.get_album(album_id):
-            self._db.save_album({
-                'id':          album_id,
-                'uri':         getattr(mopidy_album, 'uri', None),
-                'name':        album_name,
-                'artists':     [{'id': None, 'name': artist_name}] if artist_name else [],
-            })
+    def cache_track_from_mopidy(self, mopidy_track, uri=None):
+        """Write a track's title, artists and album from what Mopidy says of it: no API
+        call. Called for every track added and every play; a row that has them already is
+        left alone. Its age says nothing: a row is dated the moment it is opened, empty,
+        and 13,800 played tracks stayed without a title for being "fresh"."""
+        uri = uri or getattr(mopidy_track, 'uri', None)
+        if (not self._db or not (uri or '').startswith('spotify:track:')
+                or not getattr(mopidy_track, 'name', None) or self._db.is_track_named(uri)):
+            return
+        self._db.save_track_metadata(self._from_mopidy(mopidy_track, uri))
 
     def _cache_artist(self, artist_data):
         if self._db and artist_data and artist_data.get('id'):

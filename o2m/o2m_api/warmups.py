@@ -28,14 +28,22 @@ def register(api, ctx):
         count = o2mHandler.spotifyHandler.cache_all_playlists()
         return f"cached {count} tracks"
 
+    @api.route('/api/warmup_names')
+    def api_warmup_names():
+        """Name the tracks and artists that have no name, now (background)."""
+        threading.Thread(target=lambda: o2mHandler.spotifyHandler.warmup_names(force=True),
+                         daemon=True).start()
+        return "naming started"
+
     @api.route('/api/warmup_genres')
     def api_warmup_genres():
-        """Force an immediate genre warmup run (bypasses TTL)."""
+        """Force an immediate genre warmup run (bypasses TTL): `?limit=` artists."""
+        limit = max(1, min(request.args.get('limit', 2000, type=int), 20000))
         import threading
         o2mHandler.dbHandler.set_cache_meta('warmup_genres_at', 0)
         def _run():
             try:
-                o2mHandler.spotifyHandler.warmup_artist_genres()
+                o2mHandler.spotifyHandler.warmup_artist_genres(limit)
             except Exception as e:
                 print(f"api_warmup_genres error: {e}")
         threading.Thread(target=_run, daemon=True).start()

@@ -62,6 +62,21 @@ class ArtistsMixin:
             self.save_artist_genres(artist_id, artist_data['genres'])
         return artist_id
 
+    def name_artists(self, artists):
+        """Open the row of each [{'id', 'name'}] that has none: every pass on tags starts
+        from the name. `cached_at` stays empty, the rest being unknown (`get_artist`)."""
+        named = {a['id']: a['name'] for a in artists or [] if a.get('id') and a.get('name')}
+        if not named:
+            return
+        known = {a.id: a.name for a in
+                 Artist.select(Artist.id, Artist.name).where(Artist.id.in_(list(named)))}
+        for artist_id, name in named.items():
+            if artist_id not in known:
+                Artist.insert(id=artist_id, uri=f'spotify:artist:{artist_id}', name=name,
+                              cached_at=None, followed_at=None).on_conflict_ignore().execute()
+            elif not known[artist_id]:
+                Artist.update(name=name).where(Artist.id == artist_id).execute()
+
     def mark_artist_followed(self, artist_id, followed_at=None):
         """Set followed=1 on an artist row (create it if needed)."""
         updates = {

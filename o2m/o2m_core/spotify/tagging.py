@@ -340,11 +340,19 @@ class TaggingMixin:
                 return genres
         return [(n, c) for n, c in self._open.tags(level, artist, track) if not self._is_noise_tag(n)]
 
+    def _lastfm_accepts(self):
+        """Whether Last.fm takes the key, by asking it: `_lastfm_usable` says yes until
+        the first refusal, and a pass that trusted it left Wikidata out at every start."""
+        if self._lastfm_usable():
+            try:
+                self._lastfm_call('artist.getTopTags', artist='Miles Davis')
+            except Unavailable:
+                return False
+        return self._lastfm_usable()
+
     def _prime_tags(self, pairs):
         """Fetch the tags of [(artist, track)] together, when the source takes several."""
-        if pairs and self._lastfm_usable():
-            self._lastfm_call('artist.getTopTags', artist=pairs[0][0])   # is the key accepted?
-        if not self._lastfm_usable():
+        if pairs and not self._lastfm_accepts():
             self._open.prime(pairs)
 
     def _artist_top_tags(self, artist_name, titles=(), max_tags=8):
