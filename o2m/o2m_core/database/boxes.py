@@ -6,7 +6,7 @@ import random
 from peewee import IntegrityError
 
 from o2m_core import boximage, tvcast, virtualbox
-from o2m_core.o2mmodels import Album, Artist, Box, BoxImage, Playlist, PodcastChannel, Track
+from o2m_core.o2mmodels import Album, Artist, Box, BoxImage, BoxRefusal, Playlist, PodcastChannel, Track
 
 
 class BoxesMixin:
@@ -42,6 +42,7 @@ class BoxesMixin:
 
     def delete_box(self, uid):
         """Delete one box. Returns the number of rows removed (0 = unknown uid)."""
+        BoxRefusal.delete().where(BoxRefusal.box_uid == uid).execute()
         return Box.delete().where(Box.uid == uid).execute()
 
     def count_boxes_referencing(self, uid):

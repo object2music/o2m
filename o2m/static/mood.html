@@ -28,6 +28,7 @@
 <script src="/static/objgrid.js"></script>
 <!-- The queue's dashboard, head of the Mood section. -->
 <script src="/static/queuedash.js"></script>
+<script src="/static/nearby.js"></script>
 <script src="/static/settings.js"></script>
 <script src="/static/offsubs.js"></script>
 <script>
@@ -66,6 +67,7 @@
      section of mood.css; loaded after it, so it wins on equal specificity. -->
 <link rel="stylesheet" href="/static/objgrid.css">
 <link rel="stylesheet" href="/static/queuedash.css">
+<link rel="stylesheet" href="/static/nearby.css">
 <link rel="stylesheet" href="/static/settings.css">
 </head>
 <body>
@@ -4105,7 +4107,7 @@ const TRACK_PANEL_ROWS = [
   ['Energy', 'energy'], ['Valence', 'valence'],
   ['Mood', 'mood'], ['Popularity', 'popularity'], ['Plays', 'plays'], ['Last played', 'lastplayed'],
   ['Date', 'published'],
-  ['Channel', 'channel'], ['Playlists', 'playlists'],
+  ['Channel', 'channel'], ['Playlists', 'playlists'], ['Close to', 'nearby'],
 ];
 
 /* THE single source of the track-detail body markup, shared by both panels. The
@@ -4289,6 +4291,7 @@ function makeTrackPanel({ cellId, canvasId, playlistsId, lifecycleId, listClass,
           }).catch(() => {});
       }
       renderPlaylistEditor(editUnlocked ? uri : null, playlistsId);
+      NEARBY.track(p, uri, info);      // static/nearby.js
     },
     // Re-attach handlers to an already-rendered body (fresh render OR nav restore).
     rewire() {
@@ -5504,8 +5507,9 @@ function _objApply(s) {
     const uid = (s.ownUri || '').startsWith('box:') ? s.ownUri.slice(4) : null;
     if (_boxEditInfo && uid === _boxEditInfo.uid) {
       _bxHost = 'editor';
-      objBody().innerHTML = renderBoxEditor(_boxEditInfo);
+      objBody().innerHTML = NEARBY.boxSection() + renderBoxEditor(_boxEditInfo);
       wireBoxEditor(_boxEditInfo);
+      NEARBY.loadBox(uid);
     } else if (uid) {
       openBox(uid);   // a different box was edited since → reload this one fresh
     }
@@ -6281,7 +6285,7 @@ async function openBox(uid) {
     _boxEditUid = uid;
     _boxEditInfo = info;
     objSetHead('Box', info.description || uid, info.option_type || '');
-    const subRow = offSubsBoxRow(info);
+    const subRow = offSubsBoxRow(info) + NEARBY.boxSection();
     if (editUnlocked) {
       _bxItems = parseBoxData(info.data);
       _bxHost = 'editor';
@@ -6291,6 +6295,7 @@ async function openBox(uid) {
       wireBoxEditor(info);
     }
     else { objBody().innerHTML = subRow + renderBoxReadonly(info); }
+    NEARBY.loadBox(uid);
   } catch(e) { objBody().innerHTML = '<div class="obj-empty">Could not load box.</div>'; }
 }
 

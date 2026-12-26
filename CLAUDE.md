@@ -37,7 +37,7 @@ Tests live beside the code they cover, in `o2m/o2m_core/`: `test_popularity.py`
 as a box), `test_fairlock.py` (the box lock's arrival-order queue), `test_boxbudget.py` (a box's
 budget shared between its lines), `test_boximage.py` (what
 a box picture upload may be), `test_boxmood.py` (the mood of a box's content) and
-`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them) `test_audiofeatures.py` (what is measured on the sound, and where it may be written), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once), `test_names.py` (a track's title and artists, an artist's name), `test_origin.py` (who chose a play) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
+`test_duplicates.py` (proposing and merging duplicate tracks), `test_lyrics.py` (LRC parsing, title cleaning), `test_cachelayout.py` (the offline cache's folder and file names), `test_localcache.py` (reading that cache with no database), `test_localstats.py` (the two journals kept while the database is away) `test_dbstate.py` (whether the database is reachable, and how often that is asked) `test_snapwatch.py` (the last Snapcast listener leaving) `test_mopidywatch.py` (a Mopidy that came up without Spotify) and `test_tvcast.py` (`tv:` boxes: parsing, the add/remove truth table) `test_favexport.py` (the favourite episodes' CSV) `test_channelvideo.py` (a YouTube playlist's settings reaching its videos) and `test_leadunfinished.py` (which box may put an unfinished item first) `test_offsubs.py` (a subscribed box's items, a resolution leaving no trace) `test_episodeid.py` (one episode under several feeds) `test_fillprogress.py` (the fill's journal and the queue's figures) `test_sqlitedb.py` (SQLite answering MySQL's dialect) and `test_spotifydown.py` (the AUTO mix and the Web API client when Spotify cannot be asked) `test_catchup.py` (the tables an o2m started before its database owes) `test_lastfmmood.py` (a track's own tags before its artist's, whoever gives them) `test_audiofeatures.py` (what is measured on the sound, and where it may be written), `test_opentags.py` (ListenBrainz and Wikidata, and their outages), `test_moodlock.py` (what locks a mood), `test_feeddown.py` (a dead feed host asked once), `test_names.py` (a track's title and artists, an artist's name), `test_origin.py` (who chose a play), `test_boxnear.py` (what is close to a box, and where an accepted track goes) and `test_compress.py` (what leaves gzipped). Run from the repo root (package-prefixed, since they import
 `o2m_core.*`):
 ```bash
 cd o2m
@@ -121,7 +121,7 @@ file, and a name exists once per class. **A new rule goes in the core, never in 
   - **Offline views**: `CacheMembership` (an item served by a box, from a source — see *The cache's layout*).
   - **Pictures**: `BoxImage` (a picture uploaded for a box, keyed by the sha1 of its bytes — see *A box's picture* below).
 
-  **Schema migrations**: `SCHEMA_VERSION` (currently **40**) plus an ordered `_MIGRATIONS` list, applied at startup by `ensure_schema`. **Migrations must be additive only** — o2m_0 (prod) and o2m_1 (dev) share the same database, so an older image must keep running against a newer schema. Use `_add_column_safe`; never drop or retype a column a released version reads.
+  **Schema migrations**: `SCHEMA_VERSION` (currently **41**) plus an ordered `_MIGRATIONS` list, applied at startup by `ensure_schema`. **Migrations must be additive only** — o2m_0 (prod) and o2m_1 (dev) share the same database, so an older image must keep running against a newer schema. Use `_add_column_safe`; never drop or retype a column a released version reads.
 
   **A NOT NULL column added by a migration must carry `constraints=[SQL('DEFAULT …')]`.** Peewee's `default=` is a Python-side value and emits no SQL DEFAULT, so the column lands `NOT NULL` with none — and the shared database runs `STRICT_TRANS_TABLES`, where an INSERT that omits the column is rejected outright (`Field 'x' doesn't have a default value`). Every INSERT from an image whose model predates the column omits it, which is precisely the case "additive only" exists to protect. Caught on `disliked` (v24) an hour after it shipped, repaired by v25; `liked`, `read_count` and `skipped_count` all carry a SQL default, which is why nothing had ever hit it.
 
@@ -1433,6 +1433,30 @@ average, and the tracks listed from the most divergent to the closest.
   target, DL 5 as its circle (σ = 0.30, the selection's own mood radius).
 - **"Use as box mood"** only fills the Energy / Ambiance fields (`option_energy` /
   `option_valence`); storing it is the Save button's decision, like any field.
+
+## Close to: tracks proposed for a box, boxes proposed for a track
+
+What is listened to files itself nowhere: 4,209 of the 7,029 tracks finished twice were in no
+known playlist. O2M proposes, the listener files (2026-12-26). `o2m_core/boxnear.py` compares
+(pure, `test_boxnear.py`), `database/nearby.py` reads, `engine/nearby.py` answers,
+`static/nearby.js` + `nearby.css` show it.
+
+- **On a box's page** (`GET /api/box_nearby?uid=`): up to five tracks finished twice or more,
+  filed nowhere, one per artist. **In a track's details** (`GET /api/track_nearby?uri=`), row
+  *Close to*: up to three boxes, for a `new` or `incoming` track only. One that has its place is
+  not asked about; an inbox (a playlist only `new` / `incoming` boxes name) is not a place.
+- **Which boxes** (`is_near_box`): typed `library`, and not a mix (`box:`, `auto`, `meta_`). For
+  a track, the pinned ones; two that fill the same playlist are one answer.
+- **Tags lead, the sound corrects** (0.80 alone, 0.67 alone, 0.81 together, where 0.5 is chance).
+  **Boxes are compared on the raw score**, zero being the bar: set against each box's own tracks,
+  small loose boxes took everything (right box first 34% of the time, against 58%).
+- **Where an accepted track goes** (`accept_for_box`, the user's rule): the box's first playlist
+  that is ours to write, a menu when there are several, else a line of the box. It then
+  leaves the Incoming playlist and becomes `library` (`_has_its_place`), a `new` one too, or a
+  few more plays would send it to Incoming.
+- **"Not here" is for that box** (`BoxRefusal`, migration **v41**), unlike a dislike.
+- The corpus and the boxes' profiles are kept 30 min (`_NEAR_TTL`): 1 to 2 s the first time,
+  0.1 s after. A track with no tags gets no proposal (a quarter of them).
 
 ## Duplicate tracks: one recording under several uris
 

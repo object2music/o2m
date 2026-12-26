@@ -19,6 +19,7 @@ from o2m_core.engine.playback import PlaybackMixin
 from o2m_core.engine.picks import PicksMixin
 from o2m_core.engine.stats import StatsMixin
 from o2m_core.engine.filing import FilingMixin
+from o2m_core.engine.nearby import NearbyMixin
 from o2m_core.engine.radio import RadioMixin
 from o2m_core.dbhandler import DatabaseHandler
 from o2m_core.fairlock import FairRLock
@@ -38,6 +39,7 @@ class O2mToMopidy(ResolveMixin,
                   PicksMixin,
                   StatsMixin,
                   FilingMixin,
+                  NearbyMixin,
                   RadioMixin):
     activecards = {}
     activeboxs = []

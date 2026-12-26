@@ -430,6 +430,40 @@ def register(api, ctx):
         return jsonify({'dl': boxmood.DL_REF, 'sigma': boxmood.SIGMA,
                         'summary': summary, 'lines': lines})
 
+    @api.route('/api/box_nearby')
+    def api_box_nearby():
+        """The tracks heard, filed nowhere, that are close to a box (engine/nearby.py)."""
+        from flask import jsonify
+        try:
+            answer = o2mHandler.box_proposals(request.args.get('uid') or '')
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+        return (jsonify({'error': 'box not found'}), 404) if answer is None else jsonify(answer)
+
+    @api.route('/api/box_nearby', methods=['POST'])
+    @require_edit_auth
+    def api_box_nearby_answer():
+        """What the listener says of a proposal, from the box or from the track.
+        {uid, uri, action: add | refuse | restore, playlist_id?}"""
+        from flask import jsonify
+        body = request.get_json(silent=True) or {}
+        uid, action = (body.get('uid') or '').strip(), body.get('action')
+        uri = (o2mHandler.get_spotify_uri((body.get('uri') or '').strip()) or '').strip()
+        if not uid or not uri or action not in ('add', 'refuse', 'restore'):
+            return jsonify({'error': 'uid, uri, action(add|refuse|restore) required'}), 400
+        uri = o2mHandler.dbHandler.track_alias_map().get(uri, uri)
+        try:
+            if action == 'add':
+                return jsonify(o2mHandler.accept_for_box(uid, uri, body.get('playlist_id')))
+            if o2mHandler.dbHandler.find_box_by_uid(uid) is None:
+                return jsonify({'error': 'box not found'}), 404
+            o2mHandler.dbHandler.refuse_for_box(uid, uri, action == 'refuse')
+            return jsonify({'ok': True})
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
     @api.route('/api/box_edit', methods=['POST'])
     @require_edit_auth
     def api_box_edit():

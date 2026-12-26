@@ -544,21 +544,19 @@ def register(api, ctx):
         action = (data.get('action') or '').strip()
         if not uri or not pid or action not in ('add', 'remove'):
             return jsonify({'error': 'uri, playlist_id, action(add|remove) required'}), 400
-        playlist_uri = f'spotify:playlist:{pid}'
         try:
-            if action == 'add':
-                o2mHandler.spotifyHandler.add_tracks_playlist(
-                    getattr(o2mHandler, 'username', None), playlist_uri, [uri])
-                o2mHandler.dbHandler.save_playlist_track(pid, uri)
-            else:
-                o2mHandler.spotifyHandler.remove_tracks_playlist(playlist_uri, [uri])
-                o2mHandler.dbHandler.remove_playlist_track(pid, uri)
-            try:
-                o2mHandler.dbHandler.create_playlist_log(
-                    uri, playlist_uri, action, username=getattr(o2mHandler, 'username', None))
-            except Exception:
-                pass
+            o2mHandler.set_in_playlist(uri, pid, action == 'add')
             return jsonify({'ok': True, 'uri': uri, 'playlist_id': pid, 'action': action})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
+
+    @api.route('/api/track_nearby')
+    def api_track_nearby():
+        """The boxes a new or incoming track is close to (engine/nearby.py)."""
+        from flask import jsonify
+        uri = (o2mHandler.get_spotify_uri(request.args.get('uri')) or '').strip()
+        try:
+            return jsonify(o2mHandler.track_proposals(uri))
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 

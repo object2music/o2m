@@ -19,6 +19,7 @@ from o2m_core.database.playlists import PlaylistsMixin
 from o2m_core.database.offline import OfflineMixin
 from o2m_core.database.meta import MetaMixin
 from o2m_core.database.merges import MergesMixin
+from o2m_core.database.nearby import NearbyMixin
 from o2m_core.database.reports import ReportsMixin
 from o2m_core.dbstate import DbState
 from o2m_core.o2mmodels import probe_reachable, setup_database
@@ -39,6 +40,7 @@ class DatabaseHandler(BoxesMixin,
                       OfflineMixin,
                       MetaMixin,
                       MergesMixin,
+                      NearbyMixin,
                       ReportsMixin):
 
     def __init__(self):

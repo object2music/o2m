@@ -661,6 +661,17 @@ class DuplicateDismissed(BaseModel):
     dismissed_at = TimestampField(null=True, utc=True)
 
 
+class BoxRefusal(BaseModel):
+    """A track proposed for a box (boxnear.py) and refused THERE. Apart from
+    Track.disliked, which takes the track out everywhere."""
+    box_uid    = CharField(max_length=191)
+    track_uri  = CharField(max_length=191)
+    refused_at = TimestampField(null=True, utc=True, default=None)
+
+    class Meta:
+        primary_key = CompositeKey('box_uid', 'track_uri')
+
+
 # ─── Database versioning ───────────────────────────────────────────────────────
 #
 # SCHEMA_VERSION is the target version.  setup_database() applies every
@@ -1051,7 +1062,7 @@ def _migration_v14(migrator):
     _add_column_safe(migrator, 'playlist', 'in_library', BooleanField(null=True, default=True))
 
 
-SCHEMA_VERSION = 40
+SCHEMA_VERSION = 41
 
 def _migration_v36(migrator):
     """Per-pool offline queue and file registry — see OfflineClaim / LocalFile.
@@ -1096,6 +1107,11 @@ def _migration_v40(migrator):
     _add_column_safe(migrator, 'stats_raw', 'origin', CharField(null=True, max_length=16))
 
 
+def _migration_v41(migrator):
+    """What was refused for a box. A new table: an older image does not see it."""
+    db.create_tables([BoxRefusal], safe=True)
+
+
 _MIGRATIONS = [
     (1, "cache_tables_and_columns", _migration_v1),
     (2, "track_local_uri", _migration_v2),
@@ -1137,6 +1153,7 @@ _MIGRATIONS = [
     (38, "channel_video_table", _migration_v38),
     (39, "track_sound_columns", _migration_v39),
     (40, "stats_raw_origin", _migration_v40),
+    (41, "box_refusal_table", _migration_v41),
 ]
 
 
