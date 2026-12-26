@@ -1,0 +1,129 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>O2M schemas</title>
+<script src="data.js"></script>
+<style>
+@font-face{font-family:Archivo;src:url(archivo-latin.woff2) format("woff2");font-weight:400 900;font-stretch:75% 125%}
+/* O2M's design system: Bulletin when light, Dark when dark. */
+:root{color-scheme:light dark;--bg:light-dark(#FDFCF9,#15120E);--ink:light-dark(#1F2050,#F3EEE3);--muted:light-dark(#5C5A7A,#B3AB9C);
+--line:light-dark(#1f205030,#f3eee330);--strong:light-dark(#1f205070,#f3eee366);--accent:light-dark(#1A3EA0,#FF5A00);--on:light-dark(#fff,#190E04);
+--b1:light-dark(#F8B132,#FF5A00);--b2:color-mix(in srgb,var(--b1) 45%,var(--bg));--onb:light-dark(#1F2050,#190E04);
+--g1:light-dark(#28285B,#F3EEE3);--g2:color-mix(in srgb,var(--ink) 50%,var(--bg));--g3:color-mix(in srgb,var(--ink) 26%,var(--bg));--g4:color-mix(in srgb,var(--ink) 13%,var(--bg));--ong:light-dark(#fff,#15120E)}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:20px/1.35 Archivo;width:1000px}
+[data-name]{width:1000px;padding:34px;background:var(--bg);position:relative}
+h2,b.h{font-weight:800;font-stretch:122%;letter-spacing:-.015em;line-height:1.1}
+h2{font-size:25px}p{color:var(--muted)}
+svg{display:block;overflow:visible}svg text{font-family:Archivo;fill:var(--ink)}
+.i{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* use */
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:64px}
+.steps>div{position:relative}.art{height:190px;background:var(--b1);color:var(--onb);display:grid;place-items:center;margin-bottom:18px}
+.steps>div+div::before{content:"";position:absolute;left:-46px;top:82px;width:24px;height:24px;border:solid var(--ink);border-width:5px 5px 0 0;transform:rotate(45deg)}
+.steps p{margin-top:8px}
+.back{margin-top:30px;height:74px}
+.sq{display:grid;grid-template-columns:repeat(6,26px);gap:6px}.sq i{height:26px;border-radius:4px}
+/* features */
+.feat{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--strong);gap:1px;background:var(--strong)}
+.feat>div{background:var(--bg);padding:26px;display:grid;grid-template-columns:46px 1fr;gap:18px}.feat svg{width:46px;height:46px;color:var(--accent)}
+.feat p{margin-top:8px;font-size:19px}.feat .end{background:var(--b1);color:var(--onb);display:grid;grid-template-columns:1fr;align-content:center}.end h2{font-size:31px}
+/* choice */
+.choice{display:grid;gap:26px}.row{display:grid;grid-template-columns:44px 1fr;gap:20px;align-items:start}
+.row>em{font:800 22px/44px Archivo;width:44px;height:44px;border-radius:50%;background:var(--g1);color:var(--ong);text-align:center}
+.bar{display:flex;height:40px;gap:2px;margin-top:8px}.bar i{display:flex;align-items:center;font:600 17px Archivo;padding-left:8px;white-space:nowrap;overflow:hidden}
+.bars{display:grid;grid-template-columns:128px 1fr;gap:0 12px;align-items:end;margin-top:8px}.bars b{line-height:40px}
+.mul{display:grid;grid-template-columns:1fr 34px 1fr 34px 1fr;margin-top:14px;align-items:stretch}.mul>div{border:2px solid var(--ink);padding:14px 16px}.mul>u{text-decoration:none;font:800 30px Archivo;place-self:center}
+.mul p{font-size:18px;margin-top:4px}
+/* states */
+.st{display:grid;grid-template-columns:repeat(4,1fr);gap:36px;margin-top:26px}.st div{position:relative;border:2px solid var(--k);--k:var(--b1);--t:var(--onb)}
+.st b{display:block;background:var(--k);color:var(--t);padding:8px 12px;font-weight:800;font-size:21px}.st p{padding:10px 12px;font-size:18px;line-height:1.3;color:var(--ink)}
+.st div+div::before{content:"";position:absolute;left:-29px;top:13px;width:15px;height:15px;border:solid var(--ink);border-width:4px 4px 0 0;transform:rotate(45deg)}
+.legend{display:flex;gap:30px;margin:12px 0 18px;color:var(--muted);font-size:19px}.legend span{display:flex;align-items:center;gap:9px}
+.off{border:2px dashed var(--strong);padding:12px 14px;font-size:18px;margin-top:20px;color:var(--muted)}.off b{color:var(--ink)}
+</style>
+
+<section data-name="use">
+  <div class="steps">
+    <div><div class="art"><svg class="i" width="190" height="130" viewBox="0 0 38 26"><rect x="2" y="7" width="15" height="15" rx="1.500"/><circle cx="9.500" cy="14.500" r="4.500"/><circle cx="9.500" cy="14.500" r="1" fill="currentColor"/><path d="M1 25h17"/><rect x="25" y="3" width="11.500" height="20" rx="2"/><path d="M29 20h3.500M28 7h2.500v2.500H28zM28 12.500h2.500V15H28zM33 8.200h1M33 13.700h1"/></svg></div>
+      <h2>Put an object down</h2><p>A record sleeve, a card, a toy: each one is a box. Or tap the box on your phone.</p></div>
+    <div><div class="art" style="background:none;border:3px solid var(--ink)"><div class="sq" id="sq"></div></div>
+      <h2>O2M fills one queue</h2><p>Several boxes blend: music, podcasts, news, radio. You set how far it explores, and the mood.</p></div>
+    <div><div class="art" style="background:var(--g1);color:var(--ong)"><svg class="i" width="190" height="130" viewBox="0 0 38 26"><rect x="4" y="2" width="14" height="22" rx="1.500"/><circle cx="11" cy="16" r="4.300"/><circle cx="11" cy="7" r="1.800"/><path d="M23 9.500a6 6 0 0 1 0 8M27 6.500a11 11 0 0 1 0 14M31 3.500a16 16 0 0 1 0 20"/></svg></div>
+      <h2>It plays</h2><p>On the Raspberry Pi, on every speaker of the house, or offline on your phone.</p></div>
+  </div>
+  <svg class="back" width="932" height="74"><path d="M786 0V36H146V8" fill="none" stroke="var(--accent)" stroke-width="4"/><path d="M136 16L146 4L156 16" fill="none" stroke="var(--accent)" stroke-width="4"/><rect x="196" y="16" width="540" height="42" fill="var(--bg)"/><text x="466" y="43" text-anchor="middle" font-size="21" font-weight="700" style="fill:var(--accent)">What you finish, skip and like shapes the next mix</text></svg>
+</section>
+
+<section data-name="features"><div class="feat" id="feat"></div></section>
+
+<section data-name="choice"><div class="choice">
+  <div class="row"><em>1</em><div><h2>Discovery shares the places between your sources</h2><div class="bars" id="bars"></div></div></div>
+  <div class="row"><em>2</em><div><h2>In each source, every track gets a chance</h2>
+    <div class="mul"><div><b class="h">Popularity</b><p>finished, often played: up.<br>Skipped: down.</p></div><u>×</u><div><b class="h">Time</b><p>just played: 20 times less likely. Free again in 5 to 10 days.</p></div><u>×</u><div><b class="h">Mood</b><p>the closer to the energy and ambiance you asked for, the better.</p></div></div><p style="margin-top:10px">The lower Discovery is, the more popularity and mood count.</p></div></div>
+  <div class="row"><em>3</em><div><h2>Then it is a draw, and you can read why</h2><p>Nothing is certain, nothing is hidden: each track shows its source, its score and when it last played. What you do with it is written down, and changes its next chance.</p></div></div>
+</div></section>
+
+<section data-name="life" data-lang="en"></section>
+<section data-name="life-fr" data-lang="fr"></section>
+
+<section data-name="architecture"><svg width="932" height="560" id="arch"></svg></section>
+
+<script>
+const $ = id => document.getElementById(id);
+const K = { new: ['--b1', '--onb'], incoming: ['--b2', '--ink'], library: ['--g2', '--ong'], favorites: ['--g1', '--ong'], habits: ['--g2', '--ong'], playlists: ['--g3', '--ink'], albums: ['--g4', '--ink'] };
+$('sq').innerHTML = 'g1 b1 g3 g1 g2 b2 g2 g1 b1 g3 g1 g2 g3 b2 g1 g2 b1 g1 g1 g2 g3 b1 g2 g1'.split(' ').map(k => `<i style="background:var(--${k})"></i>`).join('');
+
+/* The seven things of o2m.site/details. */
+$('feat').innerHTML = [
+  ['<path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>', 'Boxes, not playlists', 'Albums, artists, playlists, radios, podcasts and smart rules in one box, sorted by use: “morning”, “kids”, “late jazz”.'],
+  ['<path d="M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>', 'One blend, one dial', 'Switch several boxes on: they feed one queue. Discovery goes from what you know to what you do not.'],
+  ['<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />', 'A library that says where it stands', 'New, incoming, library, favourites: every track has a state you can see, and it moves as you listen.'],
+  ['<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', 'An engine you can read', 'Popularity, rest and mood are short, documented formulas. Each track tells you why it plays.'],
+  ['<path d="M9 11V5a2 2 0 0 1 4 0v6l5 1a2 2 0 0 1 2 2l-1 6H9l-4-6a1.800 1.800 0 0 1 3-2z"/>', 'One gesture, or every setting', 'Four switches and two dials, or the full view. Or no screen at all: an object with an NFC tag.'],
+  ['<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>', 'Several remotes, several rooms', 'Any phone drives the same queue, becomes a speaker, or takes the queue offline.'],
+  ['<path d="M3 11l9-8 9 8v10H3zM9 21v-7h6v7"/>', 'Open source, at home', 'On a Raspberry Pi or a small server. Your listening history stays in your own database.']
+].map(([i, t, p]) => `<div><svg class="i" viewBox="0 0 24 24">${i}</svg><div><h2>${t}</h2><p>${p}</p></div></div>`).join('') + '<div class="end"><h2>All your audio.<br>One queue.<br>Your rules.</h2></div>';
+
+const NAMES = { favorites: 'favourites', habits: 'habits', playlists: 'playlists', albums: 'albums', incoming: 'to sort', new: 'new to you' };
+$('bars').innerHTML = [0, 5, 10].map(d => `<b>Discovery ${d}</b><div class="bar">` + Object.entries(DATA.split[d]).filter(x => x[1]).map(([k, v]) => `<i style="width:${v * 100}%;background:var(${K[k][0]});color:var(${K[k][1]})">${v > .085 ? NAMES[k] : ''}</i>`).join('') + '</div>').join('');
+
+const L = {
+  en: { h: 'The life of a track, over 90 days', a: 'its popularity', b: 'its chance of being drawn', e: 'heard to the end', x: 'days', st: ['not heard yet, or hardly', '2 to 5 full plays later: waiting for you to file it', 'filed in one of your playlists', 'you tapped the heart'],
+    off: '<b>trash</b>: skipped twice while incoming, and no longer drawn. &nbsp; <b>hidden</b>: only plays when you switch its own box on.' },
+  fr: { h: 'La vie d’un titre, sur 90 jours', a: 'sa popularité', b: 'sa chance d’être tiré', e: 'écouté en entier', x: 'jours', st: ['pas encore entendu, ou à peine', 'après 2 à 5 écoutes complètes : à vous de le ranger', 'rangé dans une de vos playlists', 'vous avez touché le cœur'],
+    off: '<b>trash</b> (corbeille) : passé deux fois pendant qu’il était à trier, plus jamais tiré. &nbsp; <b>hidden</b> (à part) : ne joue que si vous allumez sa box.' }
+};
+document.querySelectorAll('[data-lang]').forEach(el => {
+  const t = L[el.dataset.lang], W = 932, top = 34, B = 250, R = DATA.life, x = d => 34 + d / 90 * (W - 34), y = v => top + (1 - v) * (B - top);
+  const line = k => R.map(r => `${x(r.d).toFixed(1)},${y(r[k]).toFixed(1)}`).join(' ');
+  let h = [0, .5, 1].map(v => `<path d="M34 ${y(v)}H${W}" stroke="var(--line)" stroke-width="1.500"/><text x="24" y="${y(v) + 6}" text-anchor="end" font-size="18" style="fill:var(--muted)">${v * 10}</text>`).join('');
+  h += `<polygon points="${x(0)},${B} ${line('odds')} ${x(90)},${B}" style="fill:var(--b1);opacity:.6"/><polyline points="${line('score')}" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linejoin="round"/>`;
+  R.filter(r => r.what).forEach(r => { const S = { end: '<circle r="7" fill="var(--ink)"/>', file: '<path d="M-7 0L-2 5L7 -5" fill="none" stroke="var(--ink)" stroke-width="4"/>', like: '<path transform="translate(-11 -11.500) scale(.92)" fill="var(--accent)" d="M20.800 4.600a5.500 5.500 0 0 0-7.800 0L12 5.700l-1-1.100a5.500 5.500 0 0 0-7.800 7.800L12 21.200l8.800-8.800a5.500 5.500 0 0 0 0-7.800z"/>' }[r.what]; h += `<g transform="translate(${x(r.d)} 12)">${S}</g>`; });
+  for (let i = 0; i < R.length;) { let j = i; while (j < R.length && R[j].state === R[i].state) j++; const a = x(R[i].d), b = x(R[Math.min(j, R.length - 1)].d), s = R[i].state; h += `<rect x="${a}" y="${B + 10}" width="${b - a - 2}" height="34" style="fill:var(${K[s][0]})"/><text x="${a + 10}" y="${B + 33}" font-size="19" font-weight="700" style="fill:var(${K[s][1]})">${s}</text>`; i = j; }
+  h += [0, 30, 60, 90].map(d => `<text x="${x(d)}" y="${B + 70}" font-size="18" text-anchor="${d === 90 ? 'end' : d ? 'middle' : 'start'}" style="fill:var(--muted)">${d}${d === 90 ? ' ' + t.x : ''}</text>`).join('');
+  el.innerHTML = `<h2>${t.h}</h2><div class="legend"><span><svg width="34" height="6"><path d="M0 3H34" stroke="var(--ink)" stroke-width="4"/></svg>${t.a}</span><span><svg width="26" height="18"><rect width="26" height="18" style="fill:var(--b1);opacity:.6"/></svg>${t.b}</span><span><svg width="14" height="14"><circle cx="7" cy="7" r="7" fill="var(--ink)"/></svg>${t.e}</span></div><svg width="${W}" height="330">${h}</svg>`
+    + '<div class="st">' + ['new', 'incoming', 'library', 'favorites'].map((s, i) => `<div style="--k:var(${K[s][0]});--t:var(${K[s][1]})"><b>${s}</b><p>${t.st[i]}</p></div>`).join('') + `</div><p class="off">${t.off}</p>`;
+});
+
+/* Architecture. */
+{
+  const box = (x, y, w, h, t, s = '', c = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c === 'hot' ? 'var(--b1)' : 'var(--bg)'}" stroke="${c === 'hot' ? 'var(--b1)' : c ? 'var(--strong)' : 'var(--ink)'}" stroke-width="2.500" ${c === 'opt' ? 'stroke-dasharray="7 6"' : ''}/><text x="${x + 16}" y="${y + (s ? 31 : h / 2 + 7)}" font-size="21" font-weight="700" style="fill:var(${c === 'hot' ? '--onb' : '--ink'})">${t}</text>` + [].concat(s || []).map((l, i) => `<text x="${x + 16}" y="${y + 56 + i * 24}" font-size="17.500" style="fill:var(${c === 'hot' ? '--onb' : '--muted'})">${l}</text>`).join('');
+  const head = (x, t) => `<text x="${x}" y="16" font-size="18" font-weight="700" style="fill:var(--muted)">${t}</text>`;
+  const line = (d, both) => `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="3.500" marker-end="url(#a)" ${both ? 'marker-start="url(#a)"' : ''}/>`;
+  const tag = (x, y, t, a = 'start') => `<text x="${x}" y="${y}" font-size="17" text-anchor="${a}" style="fill:var(--accent)" font-weight="600">${t}</text>`;
+  $('arch').innerHTML = '<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.500" markerHeight="4.500" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--accent)"/></marker>'
+    + head(0, 'You control') + head(338, 'Your server or Raspberry Pi')
+    + box(0, 34, 220, 62, 'Web page, phone') + box(0, 112, 220, 62, 'NFC object, remote') + box(0, 190, 220, 62, 'Home Assistant', '', 'opt')
+    + line('M220 65H279V143H330') + line('M220 143H330') + line('M220 221H279V143H330')
+    + box(338, 34, 256, 218, 'O2M', ['API and web page, port 6681', 'boxes, dials, blend', 'popularity, rest, mood', 'history and states'], 'hot')
+    + box(338, 340, 256, 92, 'Mopidy 4', 'plays the queue, port 6680')
+    + line('M420 252V332') + tag(410, 302, 'the queue', 'end') + line('M512 340V260') + tag(522, 302, 'what was played')
+    + box(712, 34, 220, 92, 'Database', ['MySQL, MariaDB','or SQLite']) + line('M602 80H704', true)
+    + box(712, 160, 220, 92, 'Open data', 'genres, moods, lyrics') + line('M712 206H602')
+    + box(0, 340, 220, 92, 'Your sources', ['files, RSS, web radios,', 'YouTube, Spotify']) + line('M220 386H330')
+    + `<text x="712" y="300" font-size="18" font-weight="700" style="fill:var(--muted)">You listen</text>` + box(712, 316, 220, 62, 'Sound card') + box(712, 394, 220, 92, 'Snapcast', 'rooms, phones, in time')
+    + line('M594 386H652V347H704') + line('M652 386V440H704')
+    + box(338, 484, 256, 62, 'Offline cache', '', 'opt') + line('M466 484V440')
+    + `<path d="M0 500h34" stroke="var(--strong)" stroke-width="2.500" stroke-dasharray="7 6"/><text x="44" y="506" font-size="17.500" style="fill:var(--muted)">optional</text>`;
+}
+</script>

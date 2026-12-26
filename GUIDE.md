@@ -10,6 +10,8 @@ O2M is installed and the page opens: this guide takes it from there. To install 
 - [The two dials](#the-two-dials)
 - [Why is this playing?](#why-is-this-playing)
 - [Teaching O2M your taste](#teaching-o2m-your-taste)
+- [The states of a track](#the-states-of-a-track)
+- [Smart patterns](#smart-patterns)
 - [Boxes that follow the day](#boxes-that-follow-the-day)
 - [Podcasts, news and radio](#podcasts-news-and-radio)
 - [Where the sound comes out](#where-the-sound-comes-out)
@@ -90,23 +92,42 @@ Most platforms do not answer that question. In O2M, open the details of the trac
 | Line | What it tells you |
 |---|---|
 | **Source** | the box or the source that brought it |
-| **Status** | where it stands in your library (see below) |
+| **Status** | where it stands in your library ([the states](#the-states-of-a-track)) |
 | **Popularity** | its score, out of 10, computed from *your* listening only |
 | **Plays**, **Last played** | the facts behind the score |
 | **Energy**, **Valence**, **Mood** | how it was matched to the mood |
 
+### Popularity
+
 The score is a formula anyone can read, in
 [popularity.py](o2m/o2m_core/popularity.py):
 
-- how fully you listen to it counts for about two thirds, how often for one third;
-- always skipping it can halve the score;
-- a favourite, a track present in several playlists, or a track just discovered gets a small
-  bonus;
-- a disliked track gets zero.
+| What you do | What the score does |
+|---|---|
+| nothing yet | it starts around 3.5 out of 10: neither good nor bad |
+| finish it | it goes up, a lot the first time, then less and less. How fully you listen counts for about two thirds, how often for one third |
+| skip it | it goes down. Always skipped, it loses half |
+| tap the heart | + 1 |
+| keep it in several playlists | up to + 1 |
+| discover it | a small bonus, which fades over the following weeks |
+| reject it (struck heart) | 0 |
 
-At Discovery 0 the score weighs heavily in the draw. At 10 it does not count at all. And
-whatever the setting, a track you have just heard is less likely for five days, up to ten for
-those you play most.
+**It does not wear out.** A track you loved and have not heard for a year keeps its score.
+
+### Time
+
+What moves with the calendar is the rest. A track you have just heard is twenty times less
+likely to be drawn, then recovers little by little: five days, up to ten for those you play
+most. O2M also counts how much other music has played since, and keeps the stricter of the
+two.
+
+### Together
+
+A track's chance is its popularity, times its rest, times how close it is to the mood you
+asked for. At Discovery 0 the score weighs heavily; at 10 it does not count at all. The rest
+always does.
+
+### The whole queue
 
 The **queue dashboard**, at the head of the Mood section, shows the same thing for the whole
 queue: how much is new to you, where it comes from, what you have never played. During a
@@ -123,7 +144,7 @@ You mostly teach it by listening.
 
 | What you do | What O2M makes of it |
 |---|---|
-| listen to a new track to the end, 2 to 5 times (fewer when Discovery is high) | it moves to **incoming**, a playlist for you to sort |
+| listen to a new track to the end, 2 to 5 times (fewer when Discovery is high) | it moves to **incoming**, a playlist for you to sort ([an option](#the-states-of-a-track)) |
 | skip a track | its score goes down a little. One skip never condemns it |
 | skip an incoming track twice, and at least once for every two full plays | it goes to the **trash** |
 | skip a library track three times, and twice as often as you finish it | it leaves the playlist it came from. Never a favourite |
@@ -131,6 +152,56 @@ You mostly teach it by listening.
 | tap the **struck heart** | it leaves the queue and is not drawn again. Tap again to change your mind |
 
 Something you ask for by name (*Play now*, *Play next*) always plays.
+
+## The states of a track
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/life-dark.png">
+  <img alt="The life of a track over 90 days: its popularity, its chance of being drawn, and its states, new, incoming, library, favorites." src="docs/schemas/life-light.png">
+</picture>
+
+The *Status* line of a track says where it stands with you.
+
+| State | What it means | How a track gets there |
+|---|---|---|
+| **new** | new to you, or nearly | by default |
+| **incoming** | you liked it enough: it waits in a playlist for you to file it | after enough full plays: 5 at Discovery 0, 4 from 1 to 4, 3 from 5 to 8, 2 from 9 |
+| **library** | part of your collection | you file it in a playlist that one of your boxes plays; it changes at the next play from there |
+| **favorites** | what you love | you tap the heart; it changes at the next play as a favourite |
+| **trash** | not drawn again | skipped at least twice while in incoming, and at least once for every two full plays |
+| **hidden** | set aside: the children's music, a party playlist | played from a box typed *hidden*. It only comes back when you switch such a box on |
+
+Podcasts and news have their own states, *podcast* and *info*: they are heard once, with no
+score and no rest.
+
+**Two of these moves are an option.** Going to *incoming* and going to the trash write to your
+Spotify playlists, so they need two things. First the setting: `O2M_OPTION_AUTOFILL_PLAYLISTS`
+in `.env` with Docker, where the example file turns it on; `option_autofill_playlists` in
+`o2m.conf` elsewhere, where it starts off. Then a box of type *incoming* and one of type
+*trash*, each holding one of your Spotify playlists. Without them a track stays *new*, and its
+score still follows your listening.
+
+## Smart patterns
+
+A line of a box can name an album or a radio. It can also ask your history a question: the
+answer changes as you listen. In the box editor they are under **Smart pattern**.
+
+| In the editor | Line | What it plays |
+|---|---|---|
+| Auto mix | `auto:library` | the full mix: favourites, habits, playlists, albums, tracks to sort and new ones, dosed by Discovery |
+| Usual tracks for this hour | `now:library` | what you usually finish at this hour. Discovery widens the window, up to five hours either side |
+| Daily habits | `herenow:library` | half of the above, half from your saved albums |
+| O2M favorites | `o2m:favorites` | a draw among the tracks with a heart |
+| New, not finished yet | `newnotcompleted:library` | new tracks you finished at least once and never skipped |
+| Recent additions | `newrecent:library` | tracks of your saved albums and favourites that you have never played |
+| Random saved album / artist | `albums:spotify` | one album you saved, in order, or an artist you follow |
+| Unfinished podcasts | `podcasts:unfinished` | long episodes and videos you started, the latest first |
+| News flash (scheduled) | `infos:library` | the latest French bulletin of France Inter or France Culture, or nothing if you have heard it |
+| All podcast / info / radio sources | `meta_podcasts`, `meta_infos`, `meta_radios` | that kind of source, from all your boxes |
+| Everything | `meta_all` | alone in a box, the **All** button as an object |
+
+`tag:jazz` plays all your tracks carrying that tag, and `rf:sujet:climat` the Radio France episodes
+on a subject.
 
 ## Boxes that follow the day
 
