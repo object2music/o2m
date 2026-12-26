@@ -293,15 +293,11 @@
     content: var(--eyebrow-mark, ""); color: var(--eyebrow-color, var(--accent));
   }
 
-  /* Sélecteur de thème */
-  #theme-switcher { display: flex; gap: calc(6px * var(--ui)); margin-left: auto; }
-  .theme-chip {
-    font-size: var(--t-label); cursor: pointer; padding: calc(3px * var(--ui)) calc(11px * var(--ui)); border-radius: 0;
-    background: var(--fill-1); border: none; color: var(--muted);
-    transition: all .15s; font-family: var(--font);
-  }
-  .theme-chip.active { background: var(--accent); color: #fff; }
-  [data-theme="mono"] .theme-chip.active { color: #fff; }
+  /* The theme menu: a sample of each theme before its name. */
+  .theme-menu button.current { color: var(--accent); }
+  .theme-sw { display: inline-grid; place-items: center; width: calc(24px * var(--ui)); height: calc(24px * var(--ui));
+    flex-shrink: 0; background: var(--bg); border: 1px solid var(--border-strong); }
+  .theme-sw .o2m-mark { font-size: calc(14px * var(--ui)); }
 
   /* ── Top zone: cover column + info/controls on the right ── */
   #top-zone {
@@ -361,6 +357,22 @@
   .tp-matrix { width: 100%; max-width: calc(300px * var(--ui)); aspect-ratio: 1 / 1;
     margin: calc(20px * var(--ui)) auto 0; display: block; touch-action: none;
     background: var(--card); border: 1px solid var(--border-strong); }
+  /* Who gave the mood: the key under the matrix (MOOD_SOURCES). The first three slots of
+     the queue dashboard's palette, checked for colour blindness on the themes' grounds. */
+  .tp-matrix, .tp-src { --src-sound: #338ced; --src-hand: #e76624; --src-tags: #00a888; }
+  :is([data-theme="creme"], [data-theme="bulletin"], [data-theme="mono"], [data-theme="overprint"]) :is(.tp-matrix, .tp-src) {
+    --src-sound: #257de0; --src-hand: #f47230; --src-tags: #00b894; }
+  .tp-src { display: flex; justify-content: center; gap: calc(14px * var(--ui)); flex-shrink: 0;
+    margin: calc(8px * var(--ui)) auto 0; font-size: var(--t-label); color: var(--muted); }
+  .tp-src[hidden] { display: none; }
+  .tp-src span { display: inline-flex; align-items: center; gap: calc(5px * var(--ui)); white-space: nowrap; }
+  .tp-src i { width: calc(8px * var(--ui)); height: calc(8px * var(--ui)); border-radius: 50%; flex: none;
+    border: calc(1.5px * var(--ui)) solid var(--k); }
+  .tp-src .on { color: var(--text); font-weight: 700; }
+  .tp-src .on i { background: var(--k); }
+  .tp-src [data-src="hand"] { --k: var(--src-hand); }
+  .tp-src [data-src="sound"] { --k: var(--src-sound); }
+  .tp-src [data-src="tags"] { --k: var(--src-tags); }
   /* Playlists closes the table of values, so it keeps the list's own row spacing
      above it — it is the last row, not the first block. The room goes BELOW it
      instead, and the same amount separates the stack that follows: the lifecycle
@@ -1318,11 +1330,10 @@
     border-top: 1px solid var(--border);
     display: flex; flex-wrap: wrap; gap: calc(7px * var(--ui)); align-items: center;
   }
-  /* Order: brand · styles (themes) · nav buttons, all on the left. The maintenance
+  /* Order: brand · search and browse · nav buttons, all on the left. The maintenance
      controls that used to be glued right behind a "More" popup now live in Settings —
      which is also what removed the popup and its two breakpoint variants. */
   #footer-links .tb-brand       { order: 0; }
-  #footer-links #theme-switcher { order: 1; margin-left: 0; }
   #footer-links .footer-link    { order: 2; }
   /* Mobile: keep the footer on a single line, swipe horizontally to reach all items.
      touch-action:pan-x makes the browser commit slightly-diagonal swipes to THIS bar
@@ -1338,7 +1349,6 @@
     }
     #footer-links::-webkit-scrollbar { display: none; }
     #footer-links > * { flex-shrink: 0; }
-    #footer-links #theme-switcher { margin-left: 0; }
   }
   /* Tablet: too many items to fit (or wrap) gracefully on one line → fold the
      secondary actions (Clear today, pick-mode, warmups) into a "More" dropdown

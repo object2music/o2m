@@ -2703,6 +2703,9 @@ had none in the database (2026-12-24): only an id reaches them, and it knew 180 
   `sort_hand_moods`, once per database, sorts those: by hand = more than three decimals (a point
   dragged; automatic values are rounded to three), or a lock set after the row was opened and
   alone in its second. 555 rows here; the other locks, which tracks were born with, are lifted.
+  **The matrix of a track's details shows it** (`MOOD_SOURCES`, `--src-*`): the point takes the
+  colour of its source and a key underneath names the three. `/api/track_info` answers
+  `mood_source`, `tags` standing for a NULL: before v39 nothing else was automatic.
 - **Its scale is put on the user's** (`on_our_scale`, `SCALE`): same average and spread as the
   tracks set by hand.
 - **How good it is**, on the 349 tracks set by hand it knows: the right word 50% of the time
@@ -2955,7 +2958,9 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
 one section on screen at a time: **Appearance** (theme, background and logo, queue
 dashboard, boxes column), **Listening** (track selection, offline downloads, box
 subscriptions), **Storage** (this device, copy to a folder, offline listening, the server),
-**Maintenance** (moods and genres, today's history). A new setting goes under one of them.
+**Maintenance** (the Stats and Tags pages, moods and genres, today's history). A new setting goes
+under one of them. In the footer the themes are one button and a vertical menu (`openThemeMenu`),
+drawn from the same `ST_THEMES`.
 
 - **It only presents**: what a choice does stays with its feature, `ST_SET` calls it.
 - **A choice with a look is a tile** (`stTile`), not a select: a theme's miniature is drawn by

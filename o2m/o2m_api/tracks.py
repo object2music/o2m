@@ -728,6 +728,10 @@ def register(api, ctx):
                 'mood':           str(stat.mood) if stat and stat.mood and stat.mood != '_' else None,
                 'energy':         round(float(stat.energy), 3) if stat and stat.energy is not None else None,
                 'valence':        round(float(stat.valence), 3) if stat and stat.valence is not None else None,
+                # hand, sound or tags. Before v39 nothing said it, and the only automatic
+                # source was the tags; what was set by hand then has been sorted out since.
+                'mood_source':    ((stat.mood_source or 'tags') if stat and (
+                                   stat.energy is not None or stat.mood not in (None, '', '_')) else None),
                 'popularity':     round(float(stat.popularity), 3) if stat and stat.popularity is not None else None,
                 'liked':          bool(stat.liked) if stat else False,
                 'disliked':       bool(getattr(stat, 'disliked', 0)) if stat else False,

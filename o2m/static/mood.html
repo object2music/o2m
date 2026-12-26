@@ -389,19 +389,9 @@
       <input id="search-input" type="search" placeholder="Search…" autocomplete="off" spellcheck="false">
     </div>
     <button id="btn-browse" class="icon-only" title="Browse your library" aria-label="Browse your library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></button>
-    <div id="theme-switcher">
-      <button class="theme-chip" data-theme-set="dark">Dark</button>
-      <button class="theme-chip" data-theme-set="overprint">Overprint</button>
-      <button class="theme-chip" data-theme-set="invert">Invert</button>
-      <!-- The key stays "creme": that is what existing users have persisted in
-           o2m2-theme (the design system keeps it as an alias). -->
-      <button class="theme-chip" data-theme-set="creme">Bulletin</button>
-      <button class="theme-chip" data-theme-set="bulletin2">Bulletin2</button>
-      <button class="theme-chip" data-theme-set="mono">Mono</button>
-    </div>
+    <!-- One button, a vertical menu (openThemeMenu); the themes are ST_THEMES. -->
+    <button class="footer-link" id="btn-theme" title="Appearance" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 7a5 5 0 0 1 5 5"/></svg><span></span></button>
     <button class="footer-link" id="footer-settings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>Settings</button>
-    <a class="footer-link" href="/stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Stats</a>
-    <a class="footer-link" href="/tag_features"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Tags</a>
     <a class="footer-link" id="footer-backoffice" href="#" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4.03 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5"/></svg>Backoffice</a>
     <a class="footer-link" id="link-basic" href="/basic" onclick="try{localStorage.setItem('o2m-view','basic')}catch(e){}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>Basic</a>
     <a class="footer-link" id="link-full" href="/mood?full=1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>Full</a>
@@ -3235,7 +3225,8 @@ function _actionMenuOutside(e) {
    The popup must already be in the DOM: scrollHeight is measured here. */
 function _placePopup(el, btn) {
   const rect = btn.getBoundingClientRect();
-  el.style.right = (window.innerWidth - rect.right) + 'px';
+  // Right edges aligned, unless that pushes it past the left of the screen.
+  el.style.right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - el.offsetWidth - 8)) + 'px';
   const spaceBelow = window.innerHeight - rect.bottom - 8;
   const spaceAbove = rect.top - 8;
   if (el.scrollHeight > spaceBelow && spaceAbove > spaceBelow) {
@@ -4216,7 +4207,8 @@ function trackPanelBodyHTML(p, { hero, cover, uri, name, artist, artists, album,
   return heroHtml
     + `<dl class="${p.listClass}">${rows}</dl>`
     + `<div id="${p.lifecycleId}"></div>`
-    + `<canvas id="${p.canvasId}" class="tp-matrix" title="Drag to set the track's mood (edit mode)"></canvas>`;
+    + `<canvas id="${p.canvasId}" class="tp-matrix" title="Drag to set the track's mood (edit mode)"></canvas>`
+    + `<div id="${p.canvasId}-src" class="tp-src" hidden></div>`;
 }
 
 /* The Date row is meaningful for spoken content only — a publication date says
@@ -4245,6 +4237,7 @@ function _tpSyncSpokenRows(p, info) {
 function makeTrackPanel({ cellId, canvasId, playlistsId, lifecycleId, listClass, body, getUri }) {
   const p = {
     ev: null,                          // {energy, valence} shown by this panel
+    src: null,                         // who gave them: hand | sound | tags (MOOD_SOURCES)
     favLocal: false, favSpotify: null, // per-panel favourite state (own uri)
     disliked: false,                   // per-panel rejection state (own uri)
     rateBusy: false,                   // a rating write in flight (see setRating)
@@ -4257,7 +4250,14 @@ function makeTrackPanel({ cellId, canvasId, playlistsId, lifecycleId, listClass,
       if (el && !el.querySelector('input,select')) el.textContent = txt;
     },
     canvas: () => document.getElementById(canvasId),
-    draw() { drawMoodMatrix(p.canvas(), p.ev, TD_PAD); },
+    draw() {
+      const key = document.getElementById(canvasId + '-src');
+      if (key) {
+        key.hidden = !p.src;
+        key.innerHTML = p.src ? moodSourceHTML(p.src) : '';
+      }
+      drawMoodMatrix(p.canvas(), p.ev, TD_PAD, p.src);
+    },
     // Build the shared body once, then populate cells + lifecycle + matrix + fav +
     // playlists and wire all interactions. Both panels go through this.
     render(info, opts = {}) {
@@ -4311,6 +4311,7 @@ function makeTrackPanel({ cellId, canvasId, playlistsId, lifecycleId, listClass,
       p.ev = matrixFeatures[uri] ? { ...matrixFeatures[uri] }
            : (info && info.energy != null && info.valence != null)
              ? { energy: info.energy, valence: info.valence } : null;
+      p.src = (info && info.mood_source) || null;
       p.draw();
     },
     // `uri` is the track the edit STARTED on. Reading getUri() at save time sent
@@ -4327,6 +4328,7 @@ function makeTrackPanel({ cellId, canvasId, playlistsId, lifecycleId, listClass,
         const d = await r.json().catch(() => ({}));
         if (d.error) { setFeedback('Save error'); return false; }
         setFeedback(okMsg || 'Saved');
+        if (getUri() === uri) { p.src = 'hand'; p.draw(); }
         return d || true;
       } catch (e) { setFeedback('Save error'); return false; }
     },
@@ -4501,7 +4503,7 @@ function renderRadioDetails(d, uri) {
   }
   host.innerHTML = html + (uri ? sourceSecondsHTML('play_limit_s', 'row')
                                + sourceSecondsHTML('volume_boost_pct', 'row') : '') + '</dl>';
-  tdPanel.ev = null;
+  tdPanel.ev = tdPanel.src = null;
   if (uri) host.querySelectorAll('[data-src-setting]').forEach(row =>
     wireSourceSeconds(row, uri, { stillHere: () => detailsUri === uri }));
   if (isSong) wireRadioActions();
@@ -4540,7 +4542,7 @@ async function renderTrackDetails(uri) {
     return;
   }
   _detailsReq = uri;
-  if (!uri) { if (host) host.innerHTML = ''; detailsUri = null; tdPanel.ev = null; panel?.classList.remove('switching'); return; }
+  if (!uri) { if (host) host.innerHTML = ''; detailsUri = null; tdPanel.ev = tdPanel.src = null; panel?.classList.remove('switching'); return; }
   // Radios: render the radio-context panel instead of the (meaningless) stream stats.
   if (_isStreamUri(uri)) {
     let d = null;
@@ -4914,7 +4916,16 @@ const TD_PAD = 10;
 // Pure renderer: draws the energy(X)/valence(Y) quadrant matrix onto `canvas`,
 // with an optional {energy,valence} dot. Shared by the details panel and the
 // modal track view so every mood matrix looks and behaves identically.
-function drawMoodMatrix(canvas, ev, pad) {
+/* Who gave a track its mood. The point takes the source's colour, and the key under the
+   matrix names the three, so that a colour is never read alone. */
+const MOOD_SOURCES = [
+  ['hand',  'By hand', 'Set by hand. O2M never replaces it.'],
+  ['sound', 'Sound',   'Measured on the sound, by ReccoBeats.'],
+  ['tags',  'Tags',    'Worked out from the genres and tags of the track, its album or its artist.'],
+];
+const moodSourceHTML = src => MOOD_SOURCES.map(([k, label, tip]) =>
+  `<span class="${k === src ? 'on' : ''}" data-src="${k}" title="${tip}"><i></i>${label}</span>`).join('');
+function drawMoodMatrix(canvas, ev, pad, src) {
   if (!canvas) return;
   pad = pad || 10;
   const cssW = canvas.offsetWidth;
@@ -4947,7 +4958,8 @@ function drawMoodMatrix(canvas, ev, pad) {
   ctx.fillText('ENERGETIC', pad + inner * 0.75, pad + inner * 0.9);
   if (ev) {
     const x = pad + ev.energy * inner, y = pad + (1 - ev.valence) * inner;
-    const col = moodColor(ev.energy, ev.valence, 1);
+    const col = (src && getComputedStyle(canvas).getPropertyValue('--src-' + src).trim())
+      || moodColor(ev.energy, ev.valence, 1);
     ctx.beginPath(); ctx.arc(x, y, 7 * UI_SCALE, 0, Math.PI * 2); ctx.fillStyle = themeColors.dotCore; ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y, 4 * UI_SCALE, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
@@ -5067,16 +5079,16 @@ async function renderTrackObj(uri, seed) {
 }
 
 async function saveCurrentTrackFeatures() {
-  const f = matrixCurUri && matrixFeatures[matrixCurUri];
+  const uri = matrixCurUri, f = uri && matrixFeatures[uri];
   if (!f) return;
   try {
     const r = await fetch(API + '/track_features', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ uri: matrixCurUri, energy: f.energy, valence: f.valence })
+      body: JSON.stringify({ uri, energy: f.energy, valence: f.valence })
     });
     if (r.status === 401) { setFeedback('Editing not authorized'); return; }
     setFeedback('Energy / valence saved');
-    
+    if (tdPanel.getUri() === uri) { tdPanel.ev = { ...f }; tdPanel.src = 'hand'; tdPanel.draw(); }
   } catch(e) { setFeedback('Save error'); }
 }
 
@@ -5478,6 +5490,7 @@ function _objApply(s) {
   if (document.getElementById('obj-tmatrix')) {
     objTMatrixUri = s.ownUri;
     if (matrixFeatures[s.ownUri]) objPanel.ev = { ...matrixFeatures[s.ownUri] };
+    objPanel.src = document.querySelector('#obj-tmatrix-src .on')?.dataset.src || null;
     objPanel.rewire();
     renderPlaylistEditor(editUnlocked ? s.ownUri : null, 'obj-playlists');
     requestAnimationFrame(() => objPanel.draw());
@@ -10462,8 +10475,8 @@ function applyTheme(name) {
   if (name === base) document.documentElement.removeAttribute('data-skin');
   else document.documentElement.setAttribute('data-skin', name);
   localStorage.setItem('o2m2-theme', name);   // separate key: mood2 never overwrites mood
-  document.querySelectorAll('.theme-chip').forEach(c =>
-    c.classList.toggle('active', c.dataset.themeSet === name));
+  const chip = document.querySelector('#btn-theme span');
+  if (chip) chip.textContent = (ST_THEMES.find(t => t[0] === name) || [, 'Theme'])[1];
   applySkinPalette();   // bulletin2 takes three colours from the picture; others clear them
   if (name === 'invert') updateHeroAccent(matrixCurUri);
   else document.documentElement.style.removeProperty('--hero-accent');
@@ -10488,10 +10501,18 @@ function syncStatusBarColor() {
   const c = getComputedStyle(tz).backgroundColor;
   if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') meta.setAttribute('content', c);
 }
+/* Each line carries its theme's own ground and mark: data-theme works on any element. */
+function openThemeMenu(btn) {
+  const { skin, theme } = document.documentElement.dataset;
+  openActionMenu(btn, ST_THEMES.map(([k, label]) => ({
+    label, current: k === (skin || theme),
+    icon: `<span class="theme-sw" data-theme="${k === 'bulletin2' ? 'creme' : k}"><i class="o2m-mark"></i></span>`,
+    action: () => applyTheme(k),
+  })), 'theme-menu');
+}
 function setupThemeSwitcher() {
   setupLyrics();
-  document.querySelectorAll('.theme-chip').forEach(c =>
-    c.addEventListener('click', () => applyTheme(c.dataset.themeSet)));
+  document.getElementById('btn-theme')?.addEventListener('click', e => openThemeMenu(e.currentTarget));
   // The skin first: data-theme alone reads Bulletin2 as Bulletin, and saves it as such.
   const { skin, theme } = document.documentElement.dataset;
   const current = skin || theme || 'dark';

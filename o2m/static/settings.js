@@ -194,7 +194,9 @@ function stStore() {
 }
 
 function stCare() {
-  return stBlock('Moods and genres', 'Looked up in the background by themselves. These start a pass now.', 'Everyone',
+  return stBlock('Statistics and tags', 'What has been played, and what each tag says of a mood.', '',
+      '<div class="st-row"><a class="wc-btn" href="/stats">Stats</a><a class="wc-btn" href="/tag_features">Tags</a></div>')
+    + stBlock('Moods and genres', 'Looked up in the background by themselves. These start a pass now.', 'Everyone',
       `<div class="st-row"><button type="button" class="wc-btn" id="set-warm-moods">Find moods</button>
          <button type="button" class="wc-btn" id="set-warm-genres">Find genres</button>
          <button type="button" class="wc-btn" id="set-warm-retry">Retry tracks without a mood</button></div>`)
