@@ -6,20 +6,57 @@ for: an album, a playlist, a radio, a podcast, or a rule such as "what I usually
 listen to at this hour". From there O2M builds the playlist by itself, from your own
 listening history.
 
-- **Boxes**: an object, or a button on the page, that holds content and settings.
-- **Automatic mix**: favourites, habits, playlists, new releases and podcasts, dosed
-  by one *Discovery* dial, from what you know to what you do not.
-- **Mood**: energy and ambiance steer what gets picked.
-- **Spoken content**: podcasts, news bulletins, Radio France, YouTube and web pages,
-  resumed where you left them.
-- **Sources**: Spotify, local files, RSS, web radios, YouTube.
-- **Your server, your data**: a web page as the remote control, multi-room audio
-  through Snapcast, and an offline player on your phone.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/use-dark.png">
+  <img alt="How O2M is used: put an object down or tap a box, O2M fills one queue from several boxes, it plays on the Pi, on every speaker or offline; what you finish, skip and like shapes the next mix." src="docs/schemas/use-light.png">
+</picture>
 
 It is built around [Mopidy](https://mopidy.com/) 4 and runs on a small server or a
 Raspberry Pi.
 
-[Presentation (slides)](https://docs.google.com/presentation/d/e/2PACX-1vRiTzoTVNB-PQwGmiBY3MrfeiRCu8HMdW8Qt5ERrgwrR_FcNjoTsllp1wOffLfbNzaeB_ASKQO3Q97F/pub?start=false&loop=false&delayms=3000)
+**[Try the mixer in your browser](https://o2m.site)**, with nothing to install · [Install it](#install) · [User guide](GUIDE.md) · [en français](GUIDE.fr.md)
+
+## What it does
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/features-dark.png">
+  <img alt="Boxes, not playlists. One blend, one dial. A library that says where it stands. An engine you can read. One gesture, or every setting. Several remotes, several rooms. Open source, at home." src="docs/schemas/features-light.png">
+</picture>
+
+It plays Spotify, your own files, RSS podcasts, web radios, Radio France, YouTube and the media found in a
+web page. Spoken content resumes where you left it.
+
+## How it chooses
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/choice-dark.png">
+  <img alt="Discovery shares the places between your sources, from favourites and habits at 0 to a third of new tracks at 10. In each source, the chance of a track is its popularity, times its rest, times its mood. Then it is a draw, and each track tells you why it plays." src="docs/schemas/choice-light.png">
+</picture>
+
+The rules are short and tested: [popularity.py](o2m/o2m_core/popularity.py) for the score,
+[selection.py](o2m/o2m_core/selection.py) for the rest, the mood and the draw.
+
+## What it remembers
+
+Two things decide whether a track comes back: its **popularity**, which comes from your listening only and does
+not wear out, and **time**, which rests a track after each play. Its **state** says where it stands with you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/life-dark.png">
+  <img alt="The life of a track over 90 days: its popularity climbs with each full play, its chance falls after each play then recovers, and its state goes from new to incoming, library and favorites." src="docs/schemas/life-light.png">
+</picture>
+
+A box can also ask that history a question, with a **smart pattern**:
+
+| Pattern | What it plays |
+|---|---|
+| `now:library` | what you usually play at this hour |
+| `podcasts:unfinished` | the long episodes and videos you started |
+| `newnotcompleted:library` | new tracks you finished at least once and never skipped |
+| `newrecent:library` | what is in your saved albums and favourites, and was never played |
+| `auto:library` | the full mix, dosed by Discovery |
+
+[All of them](GUIDE.md#smart-patterns) are in the guide.
 
 ## Use
 
@@ -39,13 +76,10 @@ what to do the first time you open the page.
 
 ## How it fits together
 
-```
- NFC reader, IR remote ─┐
- web page, phone ───────┼──► o2m (Flask API, port 6681) ──► Mopidy 4 (port 6680) ──► speakers
- any HTTP client ───────┘        │      ▲                        │                   or Snapcast
-                                 ▼      └── playback events ─────┘
-                         MySQL / MariaDB
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/architecture-dark.png">
+  <img alt="The web page, NFC objects and Home Assistant call the O2M service, which holds the boxes, the engine and the history in its database. It sends the queue to Mopidy, which plays your sources on the sound card or through Snapcast, and reports what was played." src="docs/schemas/architecture-light.png">
+</picture>
 
 | Folder | Content |
 |---|---|
@@ -56,6 +90,7 @@ what to do the first time you open the page.
 | `spotdl/` | optional downloader feeding the offline cache |
 | `snapserver/` | Snapcast configuration |
 | `o2m/samples/` | configuration, systemd and database samples |
+| `docs/schemas/` | the schemas of this page, and the script that draws them |
 
 The NFC reader is a separate project,
 [object2music/o2m_nfc](https://github.com/object2music/o2m_nfc): a client of the API.

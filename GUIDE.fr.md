@@ -11,6 +11,8 @@ ici *en italique*.
 - [Les deux molettes](#les-deux-molettes)
 - [Pourquoi ce titre ?](#pourquoi-ce-titre-)
 - [Apprendre vos goûts à O2M](#apprendre-vos-goûts-à-o2m)
+- [Les états d'un titre](#les-états-dun-titre)
+- [Les lignes intelligentes](#les-lignes-intelligentes)
 - [Des box qui suivent la journée](#des-box-qui-suivent-la-journée)
 - [Podcasts, infos et radio](#podcasts-infos-et-radio)
 - [D'où sort le son](#doù-sort-le-son)
@@ -94,24 +96,42 @@ titre :
 | Ligne | Ce qu'elle dit |
 |---|---|
 | ***Source*** | la box ou la source qui l'a amené |
-| ***Status*** | sa place dans votre bibliothèque (voir plus bas) |
+| ***Status*** | sa place dans votre bibliothèque ([les états](#les-états-dun-titre)) |
 | ***Popularity*** | sa note, sur 10, calculée sur *vos* écoutes seulement |
 | ***Plays***, ***Last played*** | les faits derrière la note |
 | ***Energy***, ***Valence***, ***Mood*** | ce qui l'a rapproché de l'humeur demandée |
 
+### La popularité
+
 La note est une formule que tout le monde peut lire, dans
 [popularity.py](o2m/o2m_core/popularity.py) :
 
-- écouter le titre jusqu'au bout compte pour environ deux tiers, l'écouter souvent pour un
-  tiers ;
-- le passer à chaque fois peut diviser la note par deux ;
-- un favori, un titre présent dans plusieurs playlists ou tout juste découvert reçoit un petit
-  bonus ;
-- un titre rejeté a zéro.
+| Ce que vous faites | Ce que fait la note |
+|---|---|
+| rien encore | elle part d'environ 3,5 sur 10 : ni bonne ni mauvaise |
+| finir le titre | elle monte, beaucoup la première fois, puis de moins en moins. L'écouter jusqu'au bout compte pour environ deux tiers, l'écouter souvent pour un tiers |
+| le passer | elle baisse. Passé à chaque fois, il en perd la moitié |
+| toucher le cœur | + 1 |
+| le garder dans plusieurs playlists | jusqu'à + 1 |
+| le découvrir | un petit bonus, qui s'efface dans les semaines qui suivent |
+| le rejeter (cœur barré) | 0 |
 
-Avec *Discovery* à 0, la note pèse lourd dans le tirage. À 10, elle ne compte plus. Et quel que
-soit le réglage, un titre que vous venez d'entendre devient moins probable pendant cinq jours,
-jusqu'à dix pour ceux que vous écoutez le plus.
+**Elle ne s'use pas.** Un titre que vous avez aimé et pas entendu depuis un an garde sa note.
+
+### Le temps
+
+Ce qui bouge avec le calendrier, c'est le repos. Un titre que vous venez d'entendre a vingt
+fois moins de chances d'être tiré, puis il les retrouve peu à peu : cinq jours, jusqu'à dix
+pour ceux que vous écoutez le plus. O2M compte aussi combien d'autres musiques sont passées
+depuis, et garde le plus strict des deux.
+
+### Les deux ensemble
+
+La chance d'un titre, c'est sa popularité, multipliée par son repos, multipliée par sa
+proximité avec l'humeur demandée. Avec *Discovery* à 0, la note pèse lourd. À 10, elle ne
+compte plus. Le repos compte toujours.
+
+### Toute la file
 
 Le **tableau de bord de la file**, en tête de la section *Mood*, montre la même chose pour
 toute la file : la part de nouveautés, d'où elles viennent, ce que vous n'avez jamais écouté.
@@ -130,7 +150,7 @@ Vous le lui apprenez surtout en écoutant.
 
 | Ce que vous faites | Ce qu'O2M en conclut |
 |---|---|
-| écouter un nouveau titre jusqu'au bout, 2 à 5 fois (moins quand *Discovery* est haut) | il passe dans ***incoming***, une playlist que vous triez |
+| écouter un nouveau titre jusqu'au bout, 2 à 5 fois (moins quand *Discovery* est haut) | il passe dans ***incoming***, une playlist que vous triez ([une option](#les-états-dun-titre)) |
 | passer un titre | sa note baisse un peu. Une seule fois ne le condamne jamais |
 | passer deux fois un titre d'*incoming*, et au moins une fois pour deux écoutes complètes | il part à la corbeille (*trash*) |
 | passer trois fois un titre de la bibliothèque, et deux fois plus souvent que vous ne le finissez | il quitte la playlist d'où il venait. Jamais un favori |
@@ -138,6 +158,57 @@ Vous le lui apprenez surtout en écoutant.
 | toucher le **cœur barré** | il quitte la file et n'est plus tiré. Touchez encore pour changer d'avis |
 
 Ce que vous demandez par son nom (*Play now*, *Play next*) est toujours joué.
+
+## Les états d'un titre
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/schemas/life-fr-dark.png">
+  <img alt="La vie d'un titre sur 90 jours : sa popularité, sa chance d'être tiré, et ses états, new, incoming, library, favorites." src="docs/schemas/life-fr-light.png">
+</picture>
+
+La ligne *Status* d'un titre dit où il en est avec vous.
+
+| État | Ce qu'il veut dire | Comment un titre y arrive |
+|---|---|---|
+| ***new*** (nouveau) | nouveau pour vous, ou presque | par défaut |
+| ***incoming*** (à trier) | il vous a assez plu : il attend dans une playlist que vous le rangiez | après assez d'écoutes complètes : 5 avec *Discovery* à 0, 4 de 1 à 4, 3 de 5 à 8, 2 à partir de 9 |
+| ***library*** (bibliothèque) | il fait partie de votre fonds | vous le rangez dans une playlist que joue une de vos box ; l'état change à la prochaine écoute depuis celle-ci |
+| ***favorites*** (favori) | ce que vous aimez | vous touchez le cœur ; l'état change à la prochaine écoute comme favori |
+| ***trash*** (corbeille) | il n'est plus tiré | passé au moins deux fois pendant qu'il était à trier, et au moins une fois pour deux écoutes complètes |
+| ***hidden*** (à part) | mis de côté : la musique des enfants, une playlist de fête | joué depuis une box de type *hidden*. Il ne revient que si vous allumez une telle box |
+
+Les podcasts et les infos ont leurs propres états, *podcast* et *info* : ils s'écoutent une
+fois, sans note ni repos.
+
+**Deux de ces passages sont une option.** Aller dans *incoming* et aller à la corbeille écrivent
+dans vos playlists Spotify : il leur faut donc deux choses. D'abord le réglage :
+`O2M_OPTION_AUTOFILL_PLAYLISTS` dans `.env` avec Docker, où le fichier d'exemple l'allume ;
+`option_autofill_playlists` dans `o2m.conf` ailleurs, où il est éteint au départ. Ensuite une box
+de type *incoming* et une de type *trash*, chacune avec une de vos playlists Spotify. Sans elles,
+un titre reste *new*, et sa note suit quand même vos écoutes.
+
+## Les lignes intelligentes
+
+Une ligne d'une box peut nommer un album ou une radio. Elle peut aussi poser une question à
+votre historique : la réponse change avec vos écoutes. Dans l'éditeur de box, elles sont sous
+***Smart pattern***.
+
+| Dans l'éditeur | Ligne | Ce qu'elle joue |
+|---|---|---|
+| *Auto mix* | `auto:library` | le mélange complet : favoris, habitudes, playlists, albums, titres à trier et nouveautés, dosés par *Discovery* |
+| *Usual tracks for this hour* | `now:library` | ce que vous finissez d'habitude à cette heure. *Discovery* élargit la fenêtre, jusqu'à cinq heures de chaque côté |
+| *Daily habits* | `herenow:library` | pour moitié la ligne précédente, pour moitié vos albums enregistrés |
+| *O2M favorites* | `o2m:favorites` | un tirage parmi les titres qui ont un cœur |
+| *New, not finished yet* | `newnotcompleted:library` | les nouveautés que vous avez finies au moins une fois, et jamais passées |
+| *Recent additions* | `newrecent:library` | les titres de vos albums enregistrés et de vos favoris que vous n'avez jamais écoutés |
+| *Random saved album / artist* | `albums:spotify` | un album que vous avez enregistré, dans l'ordre, ou un artiste que vous suivez |
+| *Unfinished podcasts* | `podcasts:unfinished` | les longs épisodes et les vidéos commencés, le plus récent d'abord |
+| *News flash (scheduled)* | `infos:library` | le dernier journal de France Inter ou de France Culture, ou rien si vous l'avez entendu |
+| *All podcast / info / radio sources* | `meta_podcasts`, `meta_infos`, `meta_radios` | ce genre de source, dans toutes vos box |
+| *Everything* | `meta_all` | seule dans une box, le bouton **All** sous forme d'objet |
+
+`tag:jazz` joue tous vos titres qui portent ce tag, et `rf:sujet:climat` les épisodes de Radio
+France sur un sujet.
 
 ## Des box qui suivent la journée
 
