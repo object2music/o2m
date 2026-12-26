@@ -2943,6 +2943,15 @@ Settings → Queue dashboard hides it (`o2m-dash`, per device). Hidden offline.
   keep their size, so what does not fit is COMBINED: one square for several entries, and the
   groups too small for their figure in one outlined block at the end, named when pointed at.
   Its figures count what is lit while a group is pointed at.
+- **A sixth, Figures** (`figures`, 2026-12-26): no drawing. On top what is queued, what is left
+  to hear and how many were weighed, which count up during a fill; then a line per section, its
+  largest group as a percentage in PIXELS (`GLYPHS`, 3 x 5) and the next ones in words, as many
+  as fit, then `+3`: all the percentages at once were a table to read. Pointing at a group turns
+  the other lines into what that group is made of. Between two true values it counts through.
+- **Nothing jumps from one state to the next** (2026-12-26): a strip sweeps in (`reveal`, ONE
+  animation per strip), squares fade in and out, the mark under the entry playing is one element
+  that glides (`mark`), a legend keeps its elements and slides (`fillKeys`; never `innerHTML`
+  again, which is what made it jump). All of it on a change only, over within a second or so.
 - **In the rows, pointing at a group (a tap on a phone, for 8 s) leaves its entries alone lit
   in EVERY row** (`markPick`): what the new ones are, their mood, their share of the minutes.
 - **During a fill it shows the fill's own journal**: the places still to fill as rings, and

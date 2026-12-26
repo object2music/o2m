@@ -23,6 +23,13 @@
    squares (placeKeys). `single` holds a section on ONE line: title, squares, and each
    figure written on its own squares; what does not fit is combined (paintSingle). In all, pointing at a group leaves its entries alone lit in
    EVERY row (markPick): what the new ones are, where they come from, how long they last.
+   `figures` draws nothing: percentages in pixels, the largest group of each row, the
+   others in words beside it (paintFigures).
+
+   Nothing jumps from one state to the next: a strip sweeps in when it first has something
+   to show (reveal), a square fades in and out, the mark under the entry playing GLIDES to
+   the next one (mark), a legend slides to its new place (fillKeys). All of it ends within a
+   second and runs on a change only: at rest the page does nothing.
 
    It asks only while it can be SEEN (IntersectionObserver): a phone shows one
    section at a time, and the Basic view has no Mood section at all.
@@ -32,7 +39,7 @@
    and slots are listed in that order. The rows have a scale of their own, one hue
    each (shades), or by `o2m-dash-colours` one hue for all (heat), or the theme's
    two inks (INK). `o2m-dash`, per device: 1 the dots, rows, stack,
-   named, single, 0 hidden.
+   named, single, figures, 0 hidden.
 
    Loaded in <head> like objgrid.js: nothing runs at load, the page's globals are
    read at call time. */
@@ -61,7 +68,7 @@ const QDASH = (() => {
             ['mid', 'Last 3 months', 'var(--qd-k3)'], ['recent', 'Last 2 weeks', 'var(--qd-k4)']],
     time: [['music', 'Music', slot(1)], ['voice', 'Voice', slot(5)], ['radio', 'Radio', slot(7)]],
   };
-  const VIEWS = ['1', 'rows', 'stack', 'named', 'single', '0'];
+  const VIEWS = ['1', 'rows', 'stack', 'named', 'single', 'figures', '0'];
   const ROWS = [['status', 'Status'], ['origin', 'Type'], ['mood', 'Mood'], ['known', 'Played'], ['time', 'Time']];
   /* A row is ONE hue, from strong to faint in the order of its groups: the hue says
      which row, the shade which group. The three stops (--r1 to --r3) are in
@@ -115,6 +122,78 @@ const QDASH = (() => {
   let root = null, timer = null, statsBusy = false, statsAgain = false;
   const $ = (s) => root.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  /* ── Motion ────────────────────────────────────────────────────────────── */
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const EASE = 'cubic-bezier(.3, .8, .3, 1)';
+  const move = (el, from, ms, delay = 0) => { if (!still.matches && el.animate) el.animate([from, {}], { duration: ms, delay, easing: EASE, fill: 'backwards' }); };
+  function setText(el, txt) {
+    if (el.textContent === txt) return;
+    el.textContent = txt;
+    if (txt) move(el, { opacity: 0 }, 350);
+  }
+  function leave(el) {
+    if (still.matches) { el.remove(); return; }
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 320);
+  }
+  /* A strip that had nothing, or that another form has just taken over, sweeps in from
+     the left, each a little after the one above. One animation per strip, whatever it holds. */
+  function reveal(box, n) {
+    box.style.setProperty('--n', n);
+    box.classList.add('fresh');
+    clearTimeout(box._fresh);
+    box._fresh = setTimeout(() => box.classList.remove('fresh'), 850 + 80 * n);
+  }
+  /* The entry playing: one mark per set, which travels. It appears where it is, and only
+     then moves from there. */
+  function mark(g, x, y, w, h) {
+    let m = g.at;
+    if (!m || !m.isConnected) m = g.at = g.box.appendChild(Object.assign(document.createElement('u'), { className: 'qd-at' }));
+    if (x == null) { m.classList.remove('on'); return; }
+    const first = !m.classList.contains('on');
+    if (first) m.style.transition = 'none';
+    m.style.width = w + 'px';
+    m.style.height = h + 'px';
+    m.style.transform = `translate(${x}px, ${y}px)`;
+    if (first) { m.offsetWidth; m.style.transition = ''; m.classList.add('on'); }
+  }
+  /* A legend, its elements kept from one state to the next so that they can slide: what
+     changes place is read before, and played once laid out (keys._slide). */
+  function fillKeys(keys, list) {
+    const sig = JSON.stringify(list);
+    if (keys._html === sig) return;
+    keys._html = sig;
+    keys._w = 0;
+    const have = new Map([...keys.querySelectorAll('.qd-key')].map(el => [el.dataset.key, el]));
+    const was = new Map([...have.values()].map(el => [el, el.getBoundingClientRect().left]));
+    let prev = keys.querySelector('.qd-name');
+    // While its strip sweeps in, a legend follows the edge.
+    const strip = keys.nextElementSibling, wait = strip?.classList.contains('fresh') ? 150 + 80 * strip.style.getPropertyValue('--n') : 0;
+    for (const { key, cls, style, data, html, texts } of list) {
+      let el = have.get(key);
+      have.delete(key);
+      if (!el) { el = document.createElement('span'); el.dataset.key = key; el.innerHTML = html; move(el, { opacity: 0 }, 450, wait && wait + 400 * list.findIndex(x => x.key === key) / list.length); }
+      el.className = 'qd-key ' + (cls || '');
+      el.style.cssText = style || '';
+      Object.assign(el.dataset, data);
+      for (const [tag, v] of Object.entries(texts || {})) {
+        const c = el.querySelector(tag);
+        if (typeof v === 'string') setText(c, v); else { c.className = v.cls; c.style.setProperty('--c', v.c); }
+      }
+      if ((prev ? prev.nextElementSibling : keys.firstElementChild) !== el) prev ? prev.after(el) : keys.prepend(el);
+      prev = el;
+    }
+    have.forEach(el => el.remove());
+    keys._slide = () => {
+      keys._slide = null;
+      for (const [el, x] of was) {
+        const dx = el.isConnected ? x - el.getBoundingClientRect().left : 0;
+        if (Math.abs(dx) > 1) move(el, { transform: `translateX(${dx}px)` }, 550);
+      }
+    };
+  }
 
   /* ── Reading an entry ──────────────────────────────────────────────────── */
 
@@ -173,6 +252,11 @@ const QDASH = (() => {
       <div class="qd-detail"></div>
       <div class="qd-rows">${ROWS.map(([k, l]) => `<div class="qd-row" data-row="${k}">
         <div class="qd-keys"><span class="qd-name">${l}</span></div><div class="qd-strip" aria-hidden="true"></div></div>`).join('')}</div>
+      <div class="qd-figs">
+        <div class="qd-heads">${[['queued', 'in the queue'], ['time', 'to come'], ['weighed', 'weighed']].map(([k, l]) =>
+          `<div data-head="${k}"><span class="qd-pix"></span><em>${l}</em></div>`).join('')}</div>
+        ${ROWS.map(([k, l]) => `<div class="qd-row qd-fig" data-row="${k}"><span class="qd-name">${l}</span><span class="qd-pix"></span><div class="qd-says"></div></div>`).join('')}
+      </div>
       <div class="qd-line" aria-live="off"></div>`;
     host.parentNode.insertBefore(root, host);
     root.querySelector('.qd-tabs').addEventListener('click', (e) => {
@@ -183,7 +267,7 @@ const QDASH = (() => {
       paint();
     });
     dots = grid($('.qd-dots'));
-    root.querySelectorAll('.qd-row').forEach(el => { strips[el.dataset.row] = grid(el.querySelector('.qd-strip')); });
+    root.querySelectorAll('.qd-rows .qd-row').forEach(el => { strips[el.dataset.row] = grid(el.querySelector('.qd-strip')); });
     for (const g of [dots, ...Object.values(strips)]) {
       g.box.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') setHover(itemAt(g, e)); });
       g.box.addEventListener('pointerleave', () => setHover(null));
@@ -192,20 +276,22 @@ const QDASH = (() => {
         if (it && typeof openTrackDetailSheet === 'function') openTrackDetailSheet(it.uri, { name: it.name });
       });
     }
-    const rows = $('.qd-rows'), keyAt = (e) => {
+    const keyAt = (e) => {
       const k = e.target.closest('.qd-key');
       return k && { row: k.closest('.qd-row').dataset.row, key: k.dataset.key };
     };
     let forget = null;
-    rows.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') setPick(keyAt(e)); });
-    rows.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') setPick(null); });
-    rows.addEventListener('click', (e) => {
-      const pick = keyAt(e);
-      if (!pick) return;
-      setPick(pick);
-      clearTimeout(forget);
-      forget = setTimeout(() => setPick(null), 8000);
-    });
+    for (const rows of [$('.qd-rows'), $('.qd-figs')]) {
+      rows.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') setPick(keyAt(e)); });
+      rows.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') setPick(null); });
+      rows.addEventListener('click', (e) => {
+        const pick = keyAt(e);
+        if (!pick) return;
+        setPick(pick);
+        clearTimeout(forget);
+        forget = setTimeout(() => setPick(null), 8000);
+      });
+    }
     // A theme brings its own font, and with it other word widths.
     document.fonts?.addEventListener('loadingdone', () => {
       root.querySelectorAll('.qd-keys').forEach(k => { k._w = 0; });
@@ -228,6 +314,7 @@ const QDASH = (() => {
     root.classList.toggle('stack', state.view === 'stack');
     root.classList.toggle('named', state.view === 'named');
     root.classList.toggle('single', state.view === 'single');
+    root.classList.toggle('figs', state.view === 'figures');
     root.classList.toggle('ink', state.colours === 'ink');
     root.classList.toggle('heat', state.colours === 'heat');
   }
@@ -236,7 +323,17 @@ const QDASH = (() => {
     state.view = VIEWS.includes(v) ? v : '1';
     // One line keys its squares by place, the other rows by entry: start clean between them.
     if (root && (was === 'single') !== (state.view === 'single'))
-      for (const g of Object.values(strips)) { g.box.textContent = ''; g.els.clear(); g.order = []; g.parts = null; }
+      for (const g of Object.values(strips)) {
+        g.box.textContent = ''; g.els.clear(); g.order = []; g.parts = null;
+        const keys = g.box.parentNode.firstElementChild;
+        keys.querySelectorAll('.qd-key').forEach(el => el.remove());
+        keys._html = '';
+      }
+    if (root && was !== state.view) {
+      state.pick = null;
+      Object.values(strips).forEach((g, i) => reveal(g.box, i));
+      root.querySelectorAll('.qd-figs > *').forEach((el, i) => reveal(el, i));
+    }
     try { localStorage.setItem(KEY, state.view); } catch (e) {}
     apply();
     paint();
@@ -303,6 +400,7 @@ const QDASH = (() => {
   function paint() {
     if (!root || !state.on) return;
     root.classList.toggle('filling', filling());
+    if (state.view === 'figures') { paintFigures(); paintLine(); return; }
     if (inRows()) { paintRows(); paintLine(); return; }
     const n = state.items.length, pct = (k) => n ? Math.round(100 * k / n) + '%' : '–';
     const news = state.items.filter(it => it.status === 'new').length;
@@ -332,6 +430,8 @@ const QDASH = (() => {
   function paintDots(g_, groups) {
     const { box, els } = g_, seen = new Set(), order = g_.order = [];
     const curTlid = state.index != null ? state.items[state.index]?.tlid : null;
+    if (g_ !== dots && !els.size && groups.length) reveal(box, Object.values(strips).indexOf(g_));
+    g_.now = -1;
     const past = new Set(state.index != null ? state.items.slice(0, state.index).map(it => it.tlid) : []);
     for (const g of groups) for (const it of g.items) {
       let el = els.get(it.tlid);
@@ -344,16 +444,16 @@ const QDASH = (() => {
       if (g.look) el.style.removeProperty('--c'); else el.style.setProperty('--c', g.color);
       dress(el, g.look);
       el.classList.toggle('past', past.has(it.tlid));
-      el.classList.toggle('now', it.tlid === curTlid);
+      if (it.tlid === curTlid) g_.now = order.length;
       el.classList.toggle('cut', it === g.items[0] && g !== groups[0]);
       seen.add(it.tlid);
       order.push({ el, it });
     }
-    for (const [tlid, el] of els) if (!seen.has(tlid)) { el.remove(); els.delete(tlid); }
-    const rings = [...box.querySelectorAll('.qd-ring')], want = missing();
+    for (const [tlid, el] of els) if (!seen.has(tlid)) { leave(el); els.delete(tlid); }
+    const rings = [...box.querySelectorAll('.qd-ring:not(.leaving)')], want = missing();
     for (let i = 0; i < Math.max(rings.length, want); i++) {
-      if (i >= want) { rings[i].remove(); continue; }
-      const el = rings[i] || box.appendChild(Object.assign(document.createElement('i'), { className: 'qd-ring' }));
+      if (i >= want) { leave(rings[i]); continue; }
+      const el = rings[i] || box.appendChild(Object.assign(document.createElement('i'), { className: 'qd-ring entering' }));
       order.push({ el, it: null });
     }
   }
@@ -361,7 +461,7 @@ const QDASH = (() => {
     const fresh = box.querySelectorAll('.entering');
     if (fresh.length) { box.offsetWidth; fresh.forEach(el => el.classList.remove('entering')); }
   }
-  const layout = () => state.view === 'single' ? paintSingle() : inRows() ? layoutRows() : layoutDots();
+  const layout = () => state.view === 'figures' ? paintFigures() : state.view === 'single' ? paintSingle() : inRows() ? layoutRows() : layoutDots();
   /* A grid laid out by transform, so a dot that changes place TRAVELS there. The
      cell shrinks as the queue grows: about four rows, never under 9px. */
   function layoutDots() {
@@ -378,6 +478,7 @@ const QDASH = (() => {
       el.style.transform = `translate(${(i % cols) * cell}px, ${Math.floor(i / cols) * cell}px)`;
     });
     settle(box);
+    if (dots.now >= 0) mark(dots, (dots.now % cols) * cell, Math.floor(dots.now / cols) * cell, cell, cell); else mark(dots);
   }
   function itemAt(g, e) {
     const r = g.box.getBoundingClientRect();
@@ -426,10 +527,11 @@ const QDASH = (() => {
       const val = (x) => k === 'time' ? dur(sumMs(x.items)) : x.items.length;
       const size = (x) => k === 'time' ? sumMs(x.items) : x.items.length;
       const all = groups.reduce((s, x) => s + size(x), 0) || 1;
-      const html = `<span class="qd-name">${title}</span>` + groups.map(x =>
-        `<span class="qd-key" data-key="${x.key}" data-n="${size(x)}" data-word="${esc(SHORT[x.key] || x.label)}" data-tiny="${esc(TINY[x.key] || SHORT[x.key] || x.label)}" data-say="${esc(`${title}: ${x.label} · ${val(x)} · ${Math.round(100 * size(x) / all)}%${k !== 'time' && sumMs(x.items) ? ' · ' + dur(sumMs(x.items)) : ''}`)}"><i class="${x.look || ''}"${x.look ? '' : ` style="--c:${x.color}"`}></i><em>${esc(SHORT[x.key] || x.label)}</em><b>${val(x)}</b></span>`).join('');
-      const keys = row.firstElementChild;
-      if (keys._html !== html) { keys._html = html; keys._w = 0; keys.innerHTML = html; }
+      fillKeys(row.firstElementChild, groups.map(x => ({
+        key: x.key, html: '<i></i><em></em><b></b>',
+        data: { n: size(x), word: SHORT[x.key] || x.label, tiny: TINY[x.key] || SHORT[x.key] || x.label,
+                say: `${title}: ${x.label} · ${val(x)} · ${Math.round(100 * size(x) / all)}%${k !== 'time' && sumMs(x.items) ? ' · ' + dur(sumMs(x.items)) : ''}` },
+        texts: { i: { cls: x.look || '', c: x.look ? '' : x.color }, b: String(val(x)) } })));
     }
     layoutRows();
     markHover();
@@ -438,12 +540,15 @@ const QDASH = (() => {
   function paintSlices(g, parts) {
     const flat = parts.flatMap(p => Array(p.n).fill(p.g)), rings = missing();
     const want = flat.length + rings, had = g.els.size;
+    if (!had && want) reveal(g.box, Object.values(strips).indexOf(g));
     g.order = [];
+    g.now = -1;
     for (let i = 0; i < Math.max(want, had); i++) {
       let el = g.els.get(i);
-      if (i >= want) { el.remove(); g.els.delete(i); continue; }
-      if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
-      el.className = flat[i] ? 'qd-dot' + (i && flat[i] !== flat[i - 1] ? ' cut' : '') : 'qd-ring';
+      if (i >= want) { leave(el); g.els.delete(i); continue; }
+      const born = !el;
+      if (born) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
+      el.className = (flat[i] ? 'qd-dot' + (i && flat[i] !== flat[i - 1] ? ' cut' : '') : 'qd-ring') + (born ? ' entering' : '');
       if (flat[i]?.look) el.classList.add(flat[i].look);
       if (flat[i] && !flat[i].look) el.style.setProperty('--c', flat[i].color); else el.style.removeProperty('--c');
       g.order.push({ el, it: null });
@@ -553,11 +658,16 @@ const QDASH = (() => {
         el.style.transform = `translate(${x}px, ${y}px)`;
       });
       settle(g.box);
+      if (g.now >= 0) {
+        const c = Math.floor(g.now / own), l = g.now % own, x = Math.round(c * cw), y = Math.round(l * ch);
+        mark(g, x, y, Math.round((c + 1) * cw) - x, Math.round((l + 1) * ch) - y);
+      } else mark(g);
       const row = g.box.parentNode;
       if (named && !row.hidden && g.parts) {
         if (!row.firstElementChild._named) { row.firstElementChild._named = true; row.firstElementChild._w = 0; }
         placeKeys(row, g);
       }
+      row.firstElementChild._slide?.();
     }
   }
   /* `single`: one line per section and nothing else — the title, the squares, and each
@@ -605,19 +715,21 @@ const QDASH = (() => {
 
       const flat = g.parts.flatMap(p => Array.from({ length: p.n }, (_, j) => ({ p, j })));
       const at = (c) => Math.round(c * cw), want = flat.length + ringCols;
+      if (!g.els.size && want) reveal(g.box, Object.keys(strips).indexOf(k));
       g.order = [];
+      g.now = -1;
       for (let i = 0, had = g.els.size; i < Math.max(want, had); i++) {
         let el = g.els.get(i);
-        if (i >= want) { el.remove(); g.els.delete(i); continue; }
-        if (!el) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
+        if (i >= want) { leave(el); g.els.delete(i); continue; }
+        const born = !el;
+        if (born) { el = g.box.appendChild(document.createElement('i')); g.els.set(i, el); }
         const c = flat[i], x = c?.p.g, len = x?.items.length;
-        el.className = c ? 'qd-dot ' + (x.look || '') : 'qd-ring';
+        el.className = (c ? 'qd-dot ' + (x.look || '') : 'qd-ring') + (born ? ' entering' : '');
         if (c && !x.look) el.style.setProperty('--c', x.color); else el.style.removeProperty('--c');
         if (c && k !== 'time' && playing) {
           const from = Math.floor(c.j * len / c.p.n), to = Math.max(from + 1, Math.floor((c.j + 1) * len / c.p.n));
-          // A widened group has more squares than entries: mark the first only.
-          el.classList.toggle('now', x.items.slice(from, to).includes(playing)
-            && !(c.j && Math.floor((c.j - 1) * len / c.p.n) === from));
+          // A widened group has more squares than entries: the first is marked.
+          if (g.now < 0 && x.items.slice(from, to).includes(playing)) g.now = i;
         }
         el.style.width = at(i + 1) - at(i) + 'px';
         el.style.height = height + gap + 'px';
@@ -627,20 +739,22 @@ const QDASH = (() => {
       Object.assign(g, { cols, lines: 1, cw, ch: height + gap });
       g.box.style.height = height + 'px';
       g.box.classList.remove('one');
+      settle(g.box);
+      if (g.now >= 0) mark(g, at(g.now), 0, at(g.now + 1) - at(g.now), height + gap); else mark(g);
 
       const word = (x) => x.of ? x.of.map(o => TINY[o.key] || SHORT[o.key] || o.label).join('+') : SHORT[x.key] || x.label;
       const share = (x) => Math.round(100 * size(x) / all) + '%';
       const say = (x) => `${title}: ` + (x.of ? x.of.map(o => `${o.label} ${val(o)}`).join(' · ')
         : `${x.label} · ${val(x)} · ${share(x)}${k !== 'time' && sumMs(x.items) ? ' · ' + dur(sumMs(x.items)) : ''}`);
       let from = 0;
-      const html = `<span class="qd-name">${title}</span>` + g.parts.map(({ g: x, n: m }) => {
+      const keys = row.firstElementChild;
+      fillKeys(keys, g.parts.map(({ g: x, n: m }) => {
         const left = at(from), px = at(from + m) - left;
         from += m;
-        return `<span class="qd-key ${x.look || ''}${x.key === 'none' ? ' plain' : ''}" data-key="${esc(x.key)}" data-word="${esc(word(x))}" data-tiny="${esc(x.of ? 'more' : TINY[x.key] || '')}" data-say="${esc(say(x))}"`
-          + ` style="left:${left}px;width:${px}px${x.look ? '' : `;--c:${x.color}`}"><i></i><b></b><em></em></span>`;
-      }).join('');
-      const keys = row.firstElementChild;
-      if (keys._html !== html) { keys._html = html; keys._w = 0; keys.innerHTML = html; }
+        return { key: x.key, cls: (x.look || '') + (x.key === 'none' ? ' plain' : ''), html: '<i></i><b></b><em></em>',
+          style: `left:${left}px;width:${px}px${x.look ? '' : `;--c:${x.color}`}`,
+          data: { word: word(x), tiny: x.of ? 'more' : TINY[x.key] || '', say: say(x) } };
+      }));
       g.write = (lit) => {
         let i = 0;
         const els = [...keys.querySelectorAll('.qd-key')];
@@ -654,8 +768,8 @@ const QDASH = (() => {
             if (c <= on) { txt = f; cells = c; break; }
           }
           cells = on ? Math.min(cells, on) : 0;
-          el.children[1].textContent = cells ? num : '';
-          el.children[2].textContent = cells ? txt : '';
+          setText(el.children[1], cells ? num : '');
+          setText(el.children[2], cells ? txt : '');
           el.firstElementChild.style.width = cells ? at(i + cells) - at(i) - gap + 'px' : 0;
           for (let j = 0; j < m; j++, i++) {
             g.order[i].el.classList.toggle('under', j < cells);
@@ -663,8 +777,106 @@ const QDASH = (() => {
           }
         });
       };
+      keys._slide?.();
     }
     markPick();
+  }
+  /* `figures`: no drawing at all. On top what is queued, what is left to hear and how many
+     candidates were weighed, which are also what counts up during a fill; then one line per
+     section, its largest group as a percentage in pixels and the next ones in words, as
+     many as fit. Six groups of six percentages would be a table to read: the rest is a
+     "+3", said in full when pointed at. Pointing at a group turns every OTHER line into
+     what that group is made of.
+     A figure is a grid of 3 x 5 whose pixels light and go out; between two true values
+     it counts through, for half a second. */
+  const GLYPHS = { 0: '75557', 1: '26227', 2: '71747', 3: '71717', 4: '55711', 5: '74717', 6: '74757', 7: '71122',
+                   8: '75757', 9: '75717', '%': '51245', '/': '11244', h: '44755', ' ': '00000', '–': '00700' };
+  function pixels(host, txt) {
+    if (host._txt === txt) return;
+    host._txt = txt;
+    host.setAttribute('role', 'img');
+    host.setAttribute('aria-label', txt);
+    // From the right, so that 9 becoming 10 keeps its units where they are.
+    while (host.childElementCount < txt.length) host.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 3 5" aria-hidden="true">${
+      Array.from({ length: 15 }, (_, i) => `<rect x="${i % 3 + .06}" y="${Math.floor(i / 3) + .06}" width=".88" height=".88" rx=".16"/>`).join('')}</svg>`);
+    while (host.childElementCount > txt.length) host.firstElementChild.remove();
+    [...host.children].forEach((svg, n) => {
+      const rows = GLYPHS[txt[n]] || GLYPHS['–'];
+      svg.classList.toggle('thin', txt[n] === ' ');
+      [...svg.children].forEach((r, i) => r.classList.toggle('on', !!(rows[Math.floor(i / 3)] >> (2 - i % 3) & 1)));
+    });
+  }
+  function count(host, to, say) {
+    if (host._to === to && host._say === say(to)) return;
+    const from = host._v ?? 0, t0 = performance.now(), run = host._run = {};
+    host._to = to;
+    host._say = say(to);
+    const tick = (now) => {
+      if (host._run !== run) return;
+      const t = still.matches || to == null ? 1 : Math.min(1, (now - t0) / 550);
+      host._v = to == null ? null : t === 1 ? to : from + (to - from) * (1 - (1 - t) ** 3);
+      pixels(host, to == null ? '–' : say(host._v));
+      if (t < 1) requestAnimationFrame(tick);
+    };
+    tick(t0);
+  }
+  const figs = {};       // row → its groups, for what is pointed at
+  function paintFigures() {
+    const box = $('.qd-figs'), f = state.fill, busy = filling(), n = state.items.length;
+    if (!box.clientWidth) return;
+    if (!box._seen && n) { box._seen = true; [...box.children].forEach((el, i) => reveal(el, i)); }
+    const mins = Math.round(sumMs(upcoming()) / 60000), long = mins > 59;
+    const head = (k, v, say, word) => {
+      const el = box.querySelector(`[data-head="${k}"]`);
+      count(el.firstElementChild, v, say);
+      setText(el.lastElementChild, word);
+    };
+    const whole = (v) => String(Math.round(v));
+    if (busy) head('queued', f.kept, v => whole(v) + (f.target ? '/' + f.target : ''), 'queued'); else head('queued', n, whole, 'in the queue');
+    head('time', mins, long ? v => `${Math.floor(Math.round(v) / 60)}h${String(Math.round(v) % 60).padStart(2, '0')}` : whole, long ? 'to come' : 'min to come');
+    head('weighed', f && f.examined ? f.examined : null, v => whole(v).replace(/(?=(\d{3})+$)(?!^)/g, ' '), busy ? 'weighed' : 'to choose from');
+
+    const p = state.pick;
+    for (const [k, title] of ROWS) {
+      const el = box.querySelector(`[data-row="${k}"]`), r = rowGroups(k);
+      el.hidden = !r;
+      if (!r) continue;
+      const size = (l) => k === 'time' ? sumMs(l) : l.length;
+      const groups = figs[k] = r.groups.filter(x => size(x.items) > 0);
+      // The line pointed at keeps its own figures; the others count within the group.
+      const within = p && p.row !== k && figs[p.row]?.find(x => x.key === p.key);
+      const lit = within && new Set(within.items.map(it => it.tlid));
+      const parts = groups.map(x => ({ x, size: size(lit ? x.items.filter(it => lit.has(it.tlid)) : x.items) }))
+        .filter(q => q.size).sort((a, b) => b.size - a.size);
+      const all = parts.reduce((s, q) => s + q.size, 0);
+      parts.forEach(q => { q.pct = Math.round(100 * q.size / all); });
+      const top = parts[0], says = el.lastElementChild;
+      el.classList.toggle('off', !!lit && !all);
+      el.classList.toggle('new', !!top && state.colours === 'ink' && top.x.look?.[0] === 'a');
+      count(el.children[1], top ? top.pct : null, v => Math.round(v) + '%');
+      fillKeys(says, [...parts.map(({ x, pct }, i) => ({
+        key: x.key, cls: i ? '' : 'top', html: '<b></b><em></em>',
+        data: { say: `${title}: ${x.label} · ${k === 'time' ? dur(size(x.items)) : x.items.length}${k !== 'time' && sumMs(x.items) ? ' · ' + dur(sumMs(x.items)) : ''}` },
+        texts: { b: i ? pct + '%' : '', em: SHORT[x.key] || x.label } })),
+        ...(parts.length > 2 ? [{ key: '+', html: '<b></b><em></em>', data: { say: '' } }] : [])]);
+      fitSays(says, title, parts);
+      says._slide?.();
+    }
+    markPick();
+  }
+  /* As many groups as fit on the line, the largest first, then how many are left out. */
+  function fitSays(says, title, parts) {
+    const fit = says.clientWidth + getComputedStyle(says).fontFamily;
+    if (says._w === fit) return;
+    says._w = fit;
+    const els = [...says.children], more = els[parts.length];
+    els.forEach(el => { el.hidden = el === more; });
+    for (let last = parts.length - 1; last > 0 && more && says.scrollWidth > says.clientWidth; last--) {
+      els[last].hidden = true;
+      more.hidden = false;
+      more.firstElementChild.textContent = '+' + (parts.length - last);
+      more.dataset.say = `${title}: ` + parts.slice(last).map(q => `${q.x.label} ${q.pct}%`).join(' · ');
+    }
   }
   /* How many of a group's `n` squares stay lit for the entries `some` of it. */
   function litOf(some, x, size, n) {
@@ -675,7 +887,13 @@ const QDASH = (() => {
      Time, where a square is no entry, each group lights its share of their minutes. On
      one line every row does so, and its figures count what is lit. */
   function markPick() {
-    const p = state.pick, group = p && strips[p.row].parts?.find(x => x.g.key === p.key)?.g;
+    const p = state.pick;
+    if (state.view === 'figures') {
+      root.querySelectorAll('.qd-figs .qd-key').forEach(el => el.classList.toggle('picked',
+        !!p && el.dataset.key === p.key && el.closest('.qd-row').dataset.row === p.row));
+      return;
+    }
+    const group = p && strips[p.row].parts?.find(x => x.g.key === p.key)?.g;
     const lit = group && new Set(group.items.map(it => it.tlid));
     root.querySelectorAll('.qd-key').forEach(el => el.classList.toggle('picked',
       !!group && el.dataset.key === p.key && el.closest('.qd-row').dataset.row === p.row));
@@ -741,7 +959,7 @@ const QDASH = (() => {
     const el = $('.qd-line');
     let txt = '';
     const it = state.hover, f = state.fill;
-    const picked = state.pick && $(`[data-row="${state.pick.row}"] .qd-key[data-key="${state.pick.key}"]`);
+    const picked = state.pick && $(`${state.view === 'figures' ? '.qd-figs' : '.qd-rows'} [data-row="${state.pick.row}"] .qd-key[data-key="${state.pick.key}"]`);
     if (picked) {
       txt = picked.dataset.say;
     } else if (it) {
@@ -755,6 +973,8 @@ const QDASH = (() => {
              `${f.kept}${f.target ? '/' + f.target : ''} queued`].filter(Boolean).join(' · ');
     } else if (!state.items.length) {
       txt = 'The queue is empty';
+    } else if (state.view === 'figures') {
+      txt = f && f.id && f.kept ? `Last fill: ${f.kept} queued in ${Math.round(f.elapsed)} s` : '';
     } else if (inRows()) {
       const per = state.view === 'single' && strips.status.cols ? state.items.length / strips.status.cols : 1;
       txt = `${state.items.length} in the queue · ${dur(sumMs(upcoming()))} to come`
@@ -772,13 +992,15 @@ const QDASH = (() => {
     } else {
       txt = `${state.items.length} in the queue`;
     }
-    if (el.textContent !== txt) { el.textContent = txt; el.title = txt; }
+    if (el.textContent === txt) return;
+    if (it || picked) el.textContent = txt; else setText(el, txt);      // under a pointer, at once
+    el.title = txt;
   }
   function setPick(p) {
     if (p?.row === state.pick?.row && p?.key === state.pick?.key) return;
     state.pick = p;
+    if (state.view === 'figures') paintFigures(); else markPick();
     paintLine();
-    markPick();
   }
   function setHover(it) { if (it !== state.hover) { state.hover = it; paintLine(); markHover(); } }
 

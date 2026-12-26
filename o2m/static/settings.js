@@ -64,6 +64,9 @@ function stDashArt(view) {
     px.push(`<rect x="6" y="${y + 3}" width="14" height="3"/><rect x="26" y="${y}" width="${wide}" height="8" rx="1"/>`);
     for (let i = wide / 10 + .2; i < 7; i++) sq(26 + i * 10, y, 8, shade[Math.min(8, Math.floor(i) + 2)]);
   }
+  if (view === 'figures') ['74757', '71747', '51245'].forEach((g, n) => [...g].forEach((r, y) => {        // 62%
+    for (let x = 0; x < 3; x++) if (r >> (2 - x) & 1) sq(20 + n * 22 + x * 6, 12 + y * 6, 5, n < 2 ? .9 : .5);
+  }));
   if (view === '0') px.push('<path d="M34 41 66 13" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".5"/>');
   return `<span class="st-art st-px"><svg viewBox="0 0 100 54" fill="currentColor" aria-hidden="true">${px.join('')}</svg></span>`;
 }
@@ -130,9 +133,9 @@ function stLook() {
         + ['original', ...MARK_PALETTES].map(k => stTile('mark', k, mark === k, pretty(k), disc(MARK_SWATCH[k]))).join(''), 'st-discs')) : '')
 
     + stBlock('Queue dashboard', 'What the queue is made of, at the head of the Mood section, and what a fill is doing while it runs.', '',
-      stTiles('Queue dashboard', [['1', 'Dots'], ['rows', 'Rows'], ['stack', 'Joined'], ['named', 'Titled'], ['single', 'One line'], ['0', 'Hidden']]
+      stTiles('Queue dashboard', [['1', 'Dots'], ['rows', 'Rows'], ['stack', 'Joined'], ['named', 'Titled'], ['single', 'One line'], ['figures', 'Figures'], ['0', 'Hidden']]
         .map(([k, l]) => stTile('dash', k, view === k, l, stDashArt(k))).join(''))
-      + (['rows', 'stack', 'named', 'single'].includes(view) ? `<h4 class="st-h4">Colours of the rows</h4>`
+      + (['rows', 'stack', 'named', 'single', 'figures'].includes(view) ? `<h4 class="st-h4">Colours of the rows</h4>`
         + stTiles('Colours of the rows', [['hues', 'One each', ''], ['heat', 'One for all', ''],
             ['ink', 'Accent and grey', 'Accent: new to you. Grey: what you know.']]
           .map(([k, l, s]) => stTile('dashcol', k, colours === k, l, stPaletteArt(k), s)).join('')) : ''))

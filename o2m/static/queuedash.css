@@ -50,10 +50,21 @@
 .qd-dot::before { background: var(--c); }
 .qd-dot.entering { transition: none; }
 .qd-dot.entering::before { transform: scale(0); }
+.qd-ring.entering::before { transform: scale(0); }
+.qd-dot.leaving::before, .qd-ring.leaving::before { opacity: 0; transform: scale(.4); }
 .qd-dot.past::before { opacity: .3; }                /* already behind the one playing */
-.qd-dot.now::after {
-  content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(1.5px * var(--ui)) solid var(--text);
-}
+/* The entry playing: one mark per set, which glides from an entry to the next. */
+.qd-at { position: absolute; left: 0; top: 0; z-index: 1; opacity: 0; pointer-events: none; text-decoration: none;
+  transition: transform .8s cubic-bezier(.5, 0, .2, 1), opacity .4s; }
+.qd-at.on { opacity: 1; }
+.qd-at::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: calc(1.5px * var(--ui)) solid var(--text); }
+/* A strip sweeps in, its edge soft: one animation for all its squares, which do not have
+   their own meanwhile. */
+.fresh { -webkit-mask: linear-gradient(90deg, #000 42%, transparent 58%) 0 0 / 250% 100% no-repeat;
+  mask: linear-gradient(90deg, #000 42%, transparent 58%) 0 0 / 250% 100% no-repeat;
+  animation: qd-sweep .8s cubic-bezier(.3, .3, .3, 1) both; animation-delay: calc(var(--n, 0) * 80ms); }
+.fresh .qd-dot::before, .fresh .qd-ring::before { transition: none; }
+@keyframes qd-sweep { from { -webkit-mask-position: 100% 0; mask-position: 100% 0; } to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 .qd-ring::before { border: 1px solid var(--muted); opacity: .55; }
 
 /* ── The bar ── */
@@ -192,9 +203,10 @@
 #queue-dash .mix { --c: transparent; --e: color-mix(in srgb, var(--text) 55%, transparent); }
 .single .qd-strip .qd-dot::before { box-sizing: border-box; }
 .single .qd-strip :is(.mix, .a3, .o1, .o2)::before, .single .qd-key:is(.mix, .a3, .o1, .o2) i { border: var(--edge, 1px) var(--es, solid) var(--e); }
-.single .qd-strip .qd-dot.under::before { opacity: 0; transition: none; }
+.single .qd-strip .qd-dot.under::before { opacity: 0; }
+.single .qd-key i { transition: width .5s cubic-bezier(.3, .8, .3, 1), background-color .4s; }
 /* A frame would cross the figure: the entry playing is underlined. */
-.single .qd-strip .qd-dot.now::after { inset: auto var(--gap) calc(-3px * var(--ui)) 0; height: calc(2px * var(--ui));
+.single .qd-strip .qd-at::after { inset: auto var(--gap) calc(-3px * var(--ui)) 0; height: calc(2px * var(--ui));
   border: 0; border-radius: 1px; background: var(--text); }
 #queue-dash.single .qd-key { opacity: 1; }
 .single .qd-line { padding-left: var(--qd-title); }
@@ -204,19 +216,51 @@
 .rows .qd-key i { border-radius: calc(2px * var(--ui)); background: var(--c); box-sizing: border-box; }
 .rows.filling .qd-key { opacity: 1; }
 .rows .qd-line { margin-top: calc(6px * var(--ui)); }
-.qd-strip { position: relative; cursor: pointer; }
+.qd-strip { position: relative; cursor: pointer; transition: height .35s ease; }
+.qd-strip .qd-dot::before { transition-duration: .4s, .5s, .35s; }
+.rows .qd-key i { transition: background-color .5s; }
 .qd-row[data-row="time"] .qd-strip { cursor: default; }
 .qd-strip .qd-dot::before, .qd-strip .qd-ring::before { inset: 0 var(--gap, 1px) var(--gap, 1px) 0; border-radius: var(--rad, 1px); }
 /* Neighbouring shades are close: a wider gap says where a group starts. */
 .qd-strip.one .qd-dot.cut::before { left: 1px; }
 /* A share of the queue is one colour: what is behind is not dimmed here. */
 .qd-strip .qd-dot.past::before { opacity: 1; }
-.qd-strip .qd-dot.now, .qd-strip .qd-dot.hot { z-index: 1; }
-.qd-strip .qd-dot.now::after, .qd-strip .qd-dot.hot::after {
+.qd-strip .qd-dot.hot { z-index: 1; }
+.qd-strip .qd-at::after, .qd-strip .qd-dot.hot::after {
   content: ''; position: absolute; border-radius: calc(var(--rad, 1px) + 2px);
   inset: -2px calc(var(--gap, 1px) - 2px) calc(var(--gap, 1px) - 2px) -2px;
   border: calc(1.5px * var(--ui)) solid var(--text);
 }
+
+/* ── Figures: percentages in pixels, and words ── */
+.qd-figs, #queue-dash.figs > :not(.qd-figs, .qd-line) { display: none; }
+#queue-dash.figs > .qd-figs { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(9px * var(--ui)); }
+.qd-heads { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: calc(10px * var(--ui));
+  padding-bottom: calc(9px * var(--ui)); border-bottom: 1px solid var(--border); --px: calc(22px * var(--ui)); }
+.qd-heads em { display: block; font-style: normal; font-size: var(--t-label); color: var(--qd-soft); margin-top: calc(5px * var(--ui)); white-space: nowrap; }
+.qd-pix { display: inline-flex; gap: calc(var(--px) * .2); height: var(--px); }
+.qd-pix svg { height: 100%; aspect-ratio: 3 / 5; width: auto; display: block; fill: currentColor; }
+.qd-pix svg.thin { width: calc(var(--px) * .12); aspect-ratio: auto; }
+.qd-pix rect { opacity: .07; transition: opacity .25s; }
+.qd-pix svg.thin rect { opacity: 0; }
+.qd-pix rect.on { opacity: 1; }
+.qd-fig { display: grid; align-items: center; --px: calc(15px * var(--ui));
+  grid-template-columns: calc(50px * var(--ui)) calc(48px * var(--ui)) minmax(0, 1fr); column-gap: calc(10px * var(--ui)); }
+.qd-fig .qd-name { font-weight: 500; color: var(--qd-soft); font-family: var(--font-mono); font-size: calc(10.5px * var(--ui));
+  letter-spacing: .02em; text-transform: uppercase; min-width: 0; }
+/* The row's hue, on its readable side in both light and dark. */
+.qd-fig .qd-pix { justify-self: end; color: color-mix(in oklab, var(--r1) 45%, var(--r2)); transition: opacity .3s; }
+.ink .qd-fig .qd-pix { color: var(--text); }
+.ink .qd-fig.new .qd-pix { color: var(--qd-a); }
+.qd-says { display: flex; align-items: baseline; gap: calc(11px * var(--ui)); white-space: nowrap; overflow: hidden; min-width: 0;
+  font-size: var(--t-label); line-height: calc(20px * var(--ui)); height: calc(20px * var(--ui)); }
+.qd-says .qd-key { flex: none; align-items: baseline; gap: calc(3px * var(--ui)); cursor: default; transition: opacity .3s; }
+.qd-says .qd-key[hidden], .qd-says .qd-key :is(b, em):empty { display: none; }
+.qd-says .qd-key em { max-width: none; color: var(--qd-soft); }
+.qd-says .qd-key.top em { font-size: var(--t-body); font-weight: 700; color: var(--text); }
+.qd-says .qd-key.picked em { color: var(--text); text-decoration: underline; text-underline-offset: calc(3px * var(--ui)); }
+.qd-fig.off { opacity: .35; }
+.figs.filling .qd-key { opacity: 1; }
 
 /* A phone wraps the same words over three lines — the rows' legends never do. */
 @media (max-width: 699px) {
@@ -224,11 +268,14 @@
   .rows .qd-key { gap: calc(3px * var(--ui)); }
   .single { --qd-title: calc(48px * var(--ui)); }
   .single .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
+  .qd-fig { grid-template-columns: calc(44px * var(--ui)) calc(46px * var(--ui)) minmax(0, 1fr); column-gap: calc(8px * var(--ui)); }
+  .qd-fig .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
   .named { --qd-title: calc(48px * var(--ui)); }
   .named .qd-name { font-size: calc(9.5px * var(--ui)); letter-spacing: 0; }
   .qd-detail { min-height: calc(54px * var(--ui)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .qd-dots, .qd-dot, .qd-dot::before, .qd-bar i { transition: none; }
+  .qd-dots, .qd-strip, .qd-dot, .qd-dot::before, .qd-bar i, .qd-at, .single .qd-key i, .qd-pix rect { transition: none; }
+  .fresh { animation: none; -webkit-mask: none; mask: none; }
 }
